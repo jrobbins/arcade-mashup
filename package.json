@@ -1,0 +1,9 @@
+{
+  "name": "arcade-mashup",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Playable Arcade Mashup interactive slide deck",
+  "scripts": {
+    "build": "gcloud app deploy app.yaml --project=arcade-mashup"
+  }
+}
