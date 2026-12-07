@@ -17,11 +17,12 @@
   const BRICK_SPEED = 0.072; // Slow vertical conveyor movement
 
   function createCenterBricks() {
-    // 3 columns matching Slide 14: Left (#A4C2F4, up), Middle (#6D9EEB, down), Right (#4285F4, up)
+    // 4 columns matching updated Slide 14: alternating UP / DOWN / UP / DOWN across all 4 blue shades
     const cols = [
-      { x: 0.432, color: COLORS.blue3, dir: -1, yOffset: 0.085 },
-      { x: 0.467, color: COLORS.blue2, dir: 1, yOffset: 0.020 },
-      { x: 0.502, color: COLORS.blue1, dir: -1, yOffset: 0.085 }
+      { x: 0.372, color: COLORS.blue4, dir: -1, yOffset: 0.015 },
+      { x: 0.440, color: COLORS.blue3, dir: 1, yOffset: 0.055 },
+      { x: 0.508, color: COLORS.blue2, dir: -1, yOffset: 0.015 },
+      { x: 0.576, color: COLORS.blue1, dir: 1, yOffset: 0.055 }
     ];
     const bricks = [];
     for (let c = 0; c < cols.length; c++) {

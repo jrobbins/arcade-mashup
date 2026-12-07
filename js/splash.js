@@ -27,9 +27,9 @@
           <p class="splash-subtitle">No matter what happens, just keep playing</p>
           <div class="splash-controls">
             <div>Controls:</div>
-            <div class="splash-controls-row">Arrow keys: move</div>
-            <div class="splash-controls-row">Spacebar: Jump or shoot</div>
-            <div class="splash-controls-row">P: Pause</div>
+            <div class="splash-controls-row">Move: Arrow keys, ASWD, or both.</div>
+            <div class="splash-controls-row">Action: Spacebar</div>
+            <div class="splash-controls-row">Pause: P</div>
           </div>
         </div>
       `;

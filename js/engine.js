@@ -33,6 +33,16 @@
     joustBrown: '#B45F06',
     roadGrey: '#595959',
     humanPink: '#F4CCCC',
+    frogNavy: '#073763',
+    frogGreen: '#00FF00',
+    frogBlue: '#4A86E8',
+    bldgBlue: '#9FC5E8',
+    bldgMauve: '#D5A6BD',
+    bldgPink: '#F4CCCC',
+    personOrange: '#F6B26B',
+    qixSage: '#D9EAD3',
+    qixGold: '#F1C232',
+    qixOchre: '#BF9000',
     blueRows: ['#4285F4', '#6D9EEB', '#A4C2F4', '#C9DAF8']
   };
 
@@ -58,8 +68,9 @@
     Space: false
   };
 
-  // Track arbitrary physical key codes (for Robotron QWEADZXC/S, YUIHJKM,, Numpad)
+  // Track arbitrary physical key codes (for Robotron QWEADZXC/S, YUIHJKM,, Numpad, ASWD)
   const codeDown = Object.create(null);
+  const codeJustPressed = Object.create(null);
 
   let paused = false;
   let onPauseChange = null;
@@ -68,6 +79,9 @@
   function clearJustPressed() {
     for (const k of Object.keys(justPressed)) {
       justPressed[k] = false;
+    }
+    for (const c of Object.keys(codeJustPressed)) {
+      codeJustPressed[c] = false;
     }
   }
 
@@ -78,6 +92,9 @@
     }
     for (const c of Object.keys(codeDown)) {
       codeDown[c] = false;
+    }
+    for (const c of Object.keys(codeJustPressed)) {
+      codeJustPressed[c] = false;
     }
   }
 
@@ -161,6 +178,9 @@
     }
 
     if (!paused && e.code) {
+      if (!codeDown[e.code]) {
+        codeJustPressed[e.code] = true;
+      }
       codeDown[e.code] = true;
       sound.unlock();
     }
@@ -451,6 +471,7 @@
     keys,
     justPressed,
     codeDown,
+    codeJustPressed,
     getRobotronMoveVector,
     getRobotronFireVector,
     isPaused: () => paused,
