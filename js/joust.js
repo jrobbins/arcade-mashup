@@ -1,0 +1,517 @@
+(() => {
+  'use strict';
+
+  const {
+    COLORS,
+    DEFAULT_SLIDE_DURATION_SEC,
+    DEFAULT_TRANSITION_DURATION_SEC,
+    keys,
+    justPressed,
+    sound,
+    createHiDPICanvas,
+    drawPolygon
+  } = window.ArcadeMashup;
+
+  // 7 green trapezoid platforms matching Slide 12 layout
+  const PLATFORMS = [
+    { x: 0.095, y: 0.855, w: 0.805, h: 0.050, padX: 0.408, padW: 0.165, pedestal: true },
+    { x: 0.025, y: 0.558, w: 0.248, h: 0.048, padX: 0.096, padW: 0.165 },
+    { x: 0.360, y: 0.558, w: 0.248, h: 0.048 },
+    { x: 0.690, y: 0.350, w: 0.248, h: 0.048, padX: 0.761, padW: 0.165 },
+    { x: 0.283, y: 0.262, w: 0.248, h: 0.048, padX: 0.354, padW: 0.165 },
+    { x: -0.015, y: 0.256, w: 0.148, h: 0.048 },
+    { x: 0.850, y: 0.262, w: 0.165, h: 0.048 }
+  ];
+
+  const SPAWN_PADS = [
+    { x: 0.435, y: 0.215 },
+    { x: 0.175, y: 0.510 },
+    { x: 0.840, y: 0.302 },
+    { x: 0.490, y: 0.805 }
+  ];
+
+  const LAVA_Y = 0.905;
+
+  function makeEnemy(x, y, facing = 1) {
+    return {
+      x,
+      y,
+      vx: facing * 0.16,
+      vy: 0,
+      facing,
+      wingPhase: Math.random() * 6,
+      flapTimer: 0.2 + Math.random() * 0.4,
+      targetY: 0.2 + Math.random() * 0.5,
+      grounded: false
+    };
+  }
+
+  function createInitialJoustState() {
+    return {
+      player: {
+        x: 0.435,
+        y: 0.175,
+        vx: 0,
+        vy: 0,
+        facing: 1,
+        grounded: false,
+        wingFlap: 0,
+        legPhase: 0,
+        invulnTimer: 0.9
+      },
+      enemies: [
+        // 2 blue/brown buzzard riders matching Slide 12
+        makeEnemy(0.18, 0.37, 1),
+        makeEnemy(0.75, 0.19, 1)
+      ],
+      eggs: [],
+      bursts: [],
+      lavaPhase: 0,
+      wave: 1,
+      waveTimer: 0
+    };
+  }
+
+  function drawPlatform(ctx, plat, width, height) {
+    const x = plat.x * width;
+    const y = plat.y * height;
+    const w = plat.w * width;
+    const h = plat.h * height;
+    const bevel = h * 0.32;
+
+    if (plat.pedestal) {
+      const px = width * 0.338;
+      const pw = width * 0.312;
+      const ph = height * 0.132;
+      drawPolygon(
+        ctx,
+        [
+          [px + pw * 0.08, y],
+          [px + pw * 0.92, y],
+          [px + pw, y + ph],
+          [px, y + ph]
+        ],
+        COLORS.joustGreen,
+        null,
+        0
+      );
+    }
+
+    // Dark green inverted trapezoid (#38761D)
+    drawPolygon(
+      ctx,
+      [
+        [x, y],
+        [x + w, y],
+        [x + w - bevel, y + h],
+        [x + bevel, y + h]
+      ],
+      COLORS.joustGreen,
+      null,
+      0
+    );
+
+    // Lighter green inlaid spawn pad (#B6D7A8)
+    if (plat.padX !== undefined) {
+      const padX = plat.padX * width;
+      const padW = plat.padW * width;
+      const padH = h * 0.56;
+      const pb = padH * 0.25;
+      drawPolygon(
+        ctx,
+        [
+          [padX + pb, y],
+          [padX + padW - pb, y],
+          [padX + padW, y + padH],
+          [padX, y + padH]
+        ],
+        COLORS.joustPad,
+        null,
+        0
+      );
+    }
+  }
+
+  function drawRider(ctx, cx, cy, size, facing, isPlayer, wingLift, legPhase, grounded) {
+    const f = facing;
+    const bodyColor = isPlayer ? COLORS.goldCity : COLORS.joustBrown;
+    const knightColor = isPlayer ? COLORS.playerLime : COLORS.blueDark;
+    const rx = size * 0.56;
+    const ry = size * 0.44;
+
+    // Legs (animated running when grounded, tucked when flying)
+    if (grounded || isPlayer) {
+      const stride = grounded ? Math.sin(legPhase) * size * 0.16 : 0;
+      const legLen = grounded ? size * 0.45 : size * 0.28;
+      ctx.save();
+      ctx.strokeStyle = bodyColor;
+      ctx.lineWidth = Math.max(3, size * 0.11);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx - rx * 0.28, cy + ry * 0.7);
+      ctx.lineTo(cx - rx * 0.28 - stride, cy + ry * 0.7 + legLen);
+      ctx.moveTo(cx + rx * 0.28, cy + ry * 0.7);
+      ctx.lineTo(cx + rx * 0.28 + stride, cy + ry * 0.7 + legLen);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Triangular flapping wing / tail behind mount (matching Slide 12 rtTriangle)
+    const wingY = cy - ry * (0.25 + wingLift * 0.65);
+    drawPolygon(
+      ctx,
+      [
+        [cx - f * rx * 0.35, cy + ry * 0.15],
+        [cx - f * rx * 1.45, cy + ry * 0.15],
+        [cx - f * rx * 1.45, wingY - ry * 0.9]
+      ],
+      bodyColor,
+      null,
+      0
+    );
+
+    // Mount oval body
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + ry * 0.08, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fillStyle = bodyColor;
+    ctx.fill();
+
+    // Knight torso oval
+    ctx.beginPath();
+    ctx.ellipse(cx + f * rx * 0.08, cy - ry * 0.95, rx * 0.48, ry * 0.95, 0, 0, Math.PI * 2);
+    ctx.fillStyle = knightColor;
+    ctx.fill();
+
+    // Knight head circle
+    ctx.beginPath();
+    ctx.arc(cx + f * rx * 0.08, cy - ry * 1.85, rx * 0.46, 0, Math.PI * 2);
+    ctx.fillStyle = knightColor;
+    ctx.fill();
+
+    // Horizontal white lance (#FFFFFF)
+    const lanceY = cy - ry * 1.15;
+    const lanceLen = size * 0.85;
+    const lanceH = Math.max(4, size * 0.14);
+    drawPolygon(
+      ctx,
+      [
+        [cx + f * rx * 0.1, lanceY - lanceH / 2],
+        [cx + f * (rx * 0.1 + lanceLen), lanceY - lanceH / 2],
+        [cx + f * (rx * 0.1 + lanceLen), lanceY + lanceH / 2],
+        [cx + f * rx * 0.1, lanceY + lanceH / 2]
+      ],
+      COLORS.white,
+      null,
+      0
+    );
+  }
+
+  window.ArcadeMashup.slides.joust = {
+    id: 'joust',
+    title: 'Joust',
+    duration: DEFAULT_SLIDE_DURATION_SEC,
+    transition: 'slide-from-right',
+    transitionDuration: DEFAULT_TRANSITION_DURATION_SEC,
+    stateVarName: 'joustState',
+
+    mount(mainEl) {
+      if (!window.joustState) {
+        window.joustState = createInitialJoustState();
+      }
+      const state = window.joustState;
+      const surface = createHiDPICanvas(mainEl);
+
+      function spawnBurst(x, y, color, count = 7) {
+        for (let i = 0; i < count; i++) {
+          const a = (Math.PI * 2 * i) / count + Math.random() * 0.4;
+          const spd = 0.08 + Math.random() * 0.14;
+          state.bursts.push({
+            x, y,
+            vx: Math.cos(a) * spd,
+            vy: Math.sin(a) * spd,
+            life: 0.36,
+            maxLife: 0.36,
+            color
+          });
+        }
+      }
+
+      function applyPhysics(ent, dt, halfW, footOffset, headOffset) {
+        const prevY = ent.y;
+        ent.vy += 0.92 * dt; // Gravity
+        ent.vy = Math.min(0.68, ent.vy);
+
+        ent.x += ent.vx * dt;
+        ent.y += ent.vy * dt;
+
+        // Horizontal wrap-around
+        if (ent.x < 0) ent.x += 1;
+        if (ent.x >= 1) ent.x -= 1;
+
+        // Ceiling bounce
+        if (ent.y - headOffset < 0.02) {
+          ent.y = 0.02 + headOffset;
+          ent.vy = Math.abs(ent.vy) * 0.45;
+        }
+
+        // Platform collisions
+        ent.grounded = false;
+        for (let i = 0; i < PLATFORMS.length; i++) {
+          const p = PLATFORMS[i];
+          if (ent.x + halfW > p.x && ent.x - halfW < p.x + p.w) {
+            // Landing on top
+            if (ent.vy >= 0 && prevY + footOffset <= p.y + 0.02 && ent.y + footOffset >= p.y) {
+              ent.y = p.y - footOffset;
+              ent.vy = 0;
+              ent.grounded = true;
+            } else if (ent.vy < 0 && prevY - headOffset >= p.y + p.h - 0.02 && ent.y - headOffset <= p.y + p.h) {
+              // Bumping underside
+              ent.y = p.y + p.h + headOffset;
+              ent.vy = Math.abs(ent.vy) * 0.4;
+            }
+          }
+        }
+      }
+
+      function respawnPlayer() {
+        const p = state.player;
+        spawnBurst(p.x, p.y, COLORS.playerLime, 10);
+        const pad = SPAWN_PADS[Math.floor(Math.random() * SPAWN_PADS.length)];
+        p.x = pad.x;
+        p.y = pad.y - 0.04;
+        p.vx = 0;
+        p.vy = 0;
+        p.invulnTimer = 1.5;
+        sound.beep(150, 0.2, 'sawtooth', 0.05);
+      }
+
+      function update(dt) {
+        state.lavaPhase += dt * 3.2;
+        const p = state.player;
+        p.invulnTimer = Math.max(0, p.invulnTimer - dt);
+        p.wingFlap = Math.max(0, p.wingFlap - dt * 5.5);
+
+        // Horizontal acceleration & glide
+        const accel = p.grounded ? 1.15 : 0.72;
+        if (keys.ArrowLeft) {
+          p.vx -= accel * dt;
+          p.facing = -1;
+        } else if (keys.ArrowRight) {
+          p.vx += accel * dt;
+          p.facing = 1;
+        } else if (p.grounded) {
+          p.vx *= Math.pow(0.06, dt);
+        } else {
+          p.vx *= Math.pow(0.72, dt);
+        }
+        p.vx = Math.max(-0.44, Math.min(0.44, p.vx));
+
+        // Flap wings on Spacebar or ArrowUp
+        if (justPressed.Space || justPressed.ArrowUp) {
+          p.vy = Math.max(-0.56, p.vy - 0.38);
+          if (p.vy > -0.28) p.vy = -0.34;
+          p.wingFlap = 1;
+          sound.beep(420, 0.045, 'triangle', 0.04);
+        }
+
+        applyPhysics(p, dt, 0.025, 0.048, 0.055);
+        if (p.grounded && Math.abs(p.vx) > 0.02) {
+          p.legPhase += Math.abs(p.vx) * dt * 32;
+        }
+
+        // Lava hazard -> infinite lives seamless respawn
+        if (p.y + 0.035 >= LAVA_Y) {
+          respawnPlayer();
+        }
+
+        // Update enemy buzzard knights
+        for (let i = state.enemies.length - 1; i >= 0; i--) {
+          const e = state.enemies[i];
+          e.wingPhase += dt * 11;
+          e.flapTimer -= dt;
+
+          // Steer gently toward player horizontally & flap to desired height
+          const dxToPlayer = p.x - e.x;
+          const wrappedDx = dxToPlayer > 0.5 ? dxToPlayer - 1 : dxToPlayer < -0.5 ? dxToPlayer + 1 : dxToPlayer;
+          e.vx += Math.sign(wrappedDx) * 0.24 * dt;
+          e.vx = Math.max(-0.28, Math.min(0.28, e.vx));
+          if (Math.abs(e.vx) > 0.03) e.facing = e.vx > 0 ? 1 : -1;
+
+          if (e.flapTimer <= 0) {
+            const desiredY = Math.min(0.75, Math.max(0.14, p.y - 0.04));
+            if (e.y > desiredY || e.y > 0.72) {
+              e.vy = -0.30 - Math.random() * 0.09;
+            }
+            e.flapTimer = 0.28 + Math.random() * 0.3;
+          }
+
+          applyPhysics(e, dt, 0.025, 0.045, 0.055);
+
+          // Prevent enemies from plunging into lava
+          if (e.y > 0.80) {
+            e.vy = -0.42;
+          }
+
+          // Lance jousting collision with player
+          const cdx = Math.abs(e.x - p.x);
+          const wrappedDistX = Math.min(cdx, 1 - cdx);
+          const cdy = Math.abs(e.y - p.y);
+          if (wrappedDistX < 0.055 && cdy < 0.078) {
+            if (p.y < e.y - 0.016) {
+              // Player's lance is higher -> defeat enemy into bouncing egg!
+              spawnBurst(e.x, e.y, COLORS.blueDark, 7);
+              state.eggs.push({
+                x: e.x,
+                y: e.y,
+                vx: e.vx * 0.7,
+                vy: -0.22,
+                hatchTimer: 5.5,
+                grounded: false
+              });
+              state.enemies.splice(i, 1);
+              p.vy = -0.24;
+              sound.beep(660, 0.09, 'square', 0.05);
+            } else if (e.y < p.y - 0.016 && p.invulnTimer <= 0) {
+              // Enemy's lance is higher -> respawn player seamlessly
+              respawnPlayer();
+            } else {
+              // Equal height -> clash & bounce apart!
+              const push = wrappedDx >= 0 ? -0.26 : 0.26;
+              p.vx = push;
+              e.vx = -push;
+              sound.beep(500, 0.05, 'square', 0.04);
+            }
+          }
+        }
+
+        // Update eggs (collect on touch, hatch if left uncollected)
+        for (let i = state.eggs.length - 1; i >= 0; i--) {
+          const egg = state.eggs[i];
+          egg.vx *= Math.pow(0.5, dt);
+          applyPhysics(egg, dt, 0.014, 0.02, 0.02);
+          egg.hatchTimer -= dt;
+
+          const cdx = Math.min(Math.abs(egg.x - p.x), 1 - Math.abs(egg.x - p.x));
+          if (cdx < 0.045 && Math.abs(egg.y - p.y) < 0.06) {
+            spawnBurst(egg.x, egg.y, COLORS.goldCity, 5);
+            state.eggs.splice(i, 1);
+            sound.beep(780, 0.07, 'triangle', 0.05);
+          } else if (egg.y >= LAVA_Y) {
+            state.eggs.splice(i, 1);
+          } else if (egg.hatchTimer <= 0) {
+            state.enemies.push(makeEnemy(egg.x, egg.y - 0.03, Math.random() < 0.5 ? -1 : 1));
+            state.eggs.splice(i, 1);
+            sound.beep(320, 0.08, 'square', 0.04);
+          }
+        }
+
+        // Spawn next wave when all enemies and eggs are cleared
+        if (state.enemies.length === 0 && state.eggs.length === 0) {
+          state.waveTimer += dt;
+          if (state.waveTimer >= 1.0) {
+            state.waveTimer = 0;
+            state.wave += 1;
+            const count = Math.min(4, 2 + Math.floor(state.wave / 2));
+            for (let k = 0; k < count; k++) {
+              const pad = SPAWN_PADS[(k + 1) % SPAWN_PADS.length];
+              state.enemies.push(makeEnemy(pad.x, pad.y - 0.04, k % 2 === 0 ? 1 : -1));
+            }
+            sound.beep(540, 0.12, 'triangle', 0.045);
+          }
+        }
+
+        // Update bursts
+        for (let i = state.bursts.length - 1; i >= 0; i--) {
+          const b = state.bursts[i];
+          b.life -= dt;
+          if (b.life <= 0) state.bursts.splice(i, 1);
+          else { b.x += b.vx * dt; b.y += b.vy * dt; }
+        }
+      }
+
+      function render() {
+        const { ctx } = surface;
+        const { width, height } = surface.getSize();
+
+        ctx.fillStyle = COLORS.bgMain;
+        ctx.fillRect(0, 0, width, height);
+
+        // Undulating red lava along bottom (#FF0000 matching Slide 12)
+        const lavaTop = LAVA_Y * height;
+        const lavaPts = [[0, height]];
+        const segs = 28;
+        for (let i = 0; i <= segs; i++) {
+          const lx = (width * i) / segs;
+          const wave = Math.sin(i * 0.9 + state.lavaPhase) * height * 0.022 +
+                       Math.cos(i * 1.7 - state.lavaPhase * 0.8) * height * 0.01;
+          lavaPts.push([lx, lavaTop + wave]);
+        }
+        lavaPts.push([width, height]);
+        drawPolygon(ctx, lavaPts, COLORS.brightRed, null, 0);
+
+        // Green trapezoid platforms + spawn pads
+        for (let i = 0; i < PLATFORMS.length; i++) {
+          drawPlatform(ctx, PLATFORMS[i], width, height);
+        }
+
+        // Bouncing eggs
+        for (let i = 0; i < state.eggs.length; i++) {
+          const egg = state.eggs[i];
+          const wobble = egg.hatchTimer < 1.5 ? Math.sin(egg.hatchTimer * 28) * 3 : 0;
+          ctx.beginPath();
+          ctx.ellipse(egg.x * width + wobble, egg.y * height, height * 0.016, height * 0.022, 0, 0, Math.PI * 2);
+          ctx.fillStyle = COLORS.goldCity;
+          ctx.fill();
+          ctx.strokeStyle = COLORS.strokeDark;
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+        }
+
+        // Enemy buzzard knights (#1155CC + #B45F06 + white lance)
+        const riderSize = height * 0.072;
+        for (let i = 0; i < state.enemies.length; i++) {
+          const e = state.enemies[i];
+          const wingLift = 0.5 + 0.5 * Math.sin(e.wingPhase);
+          drawRider(ctx, e.x * width, e.y * height, riderSize, e.facing, false, wingLift, 0, e.grounded);
+        }
+
+        // Player yellow/cream ostrich knight (#EEFF41 + #FFE599 + white lance)
+        const p = state.player;
+        const blinkOff = p.invulnTimer > 0 && Math.floor(p.invulnTimer * 16) % 2 === 0;
+        if (!blinkOff) {
+          drawRider(ctx, p.x * width, p.y * height, riderSize, p.facing, true, p.wingFlap, p.legPhase, p.grounded);
+        }
+
+        // Bursts
+        for (let i = 0; i < state.bursts.length; i++) {
+          const b = state.bursts[i];
+          const alpha = Math.max(0, b.life / b.maxLife);
+          const r = height * 0.013 * alpha;
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          drawPolygon(
+            ctx,
+            [
+              [b.x * width, b.y * height - r],
+              [b.x * width + r, b.y * height],
+              [b.x * width, b.y * height + r],
+              [b.x * width - r, b.y * height]
+            ],
+            b.color,
+            null,
+            0
+          );
+          ctx.restore();
+        }
+      }
+
+      return {
+        update,
+        render,
+        unmount() {
+          surface.destroy();
+        }
+      };
+    }
+  };
+})();
