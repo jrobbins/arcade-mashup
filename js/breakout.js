@@ -24,7 +24,7 @@
     brickH: 0.0315
   };
 
-  const TARGET_BLOCKS_BROKEN = 10;
+  const TARGET_REMAINING_BLOCKS = 30;
 
   function getBrickRect(row, col) {
     const totalW = 1 - WALL.marginLeft - WALL.marginRight;
@@ -92,12 +92,13 @@
       const state = window.breakoutState;
       state.visitBricksBroken = 0;
 
-      // Ensure at least TARGET_BLOCKS_BROKEN bricks are alive so completion is achievable
+      // Ensure > 30 bricks are alive so completion is achievable on a revisit
       const aliveCount = state.bricks.filter((b) => b.alive).length;
-      if (aliveCount < TARGET_BLOCKS_BROKEN) {
+      if (aliveCount <= TARGET_REMAINING_BLOCKS) {
         state.bricks = createBreakoutBricks();
         state.bricksDestroyed = 0;
       }
+      state.initialAliveBricks = state.bricks.filter((b) => b.alive).length;
 
       if (handoff) {
         if (typeof handoff.paddleX === 'number') state.paddleX = handoff.paddleX;
@@ -372,11 +373,11 @@
       return {
         update,
         getProgress() {
-          const broken = state.visitBricksBroken || 0;
-          return {
-            progress: Math.min(1, broken / TARGET_BLOCKS_BROKEN),
-            completed: broken >= TARGET_BLOCKS_BROKEN
-          };
+          const alive = state.bricks.filter((b) => b.alive).length;
+          const startAlive = Math.max(TARGET_REMAINING_BLOCKS + 1, state.initialAliveBricks || 40);
+          const completed = alive <= TARGET_REMAINING_BLOCKS;
+          const prog = completed ? 1 : Math.max(0, Math.min(1, (startAlive - alive) / (startAlive - TARGET_REMAINING_BLOCKS)));
+          return { progress: prog, completed };
         },
         render,
         unmount() {

@@ -15,7 +15,7 @@
 
   const INVADER_ROWS = 4;
   const INVADER_COLS = 10;
-  const TARGET_INVADERS_ELIMINATED = 20;
+  const TARGET_REMAINING_INVADERS = 18;
   const MAX_PLAYER_SHOTS = 2;
   const BUNKER_COLS = 12;
   const BUNKER_ROWS = 8;
@@ -236,13 +236,13 @@
         state.bursts = [];
       } else {
         const aliveNow = state.invaders.filter((inv) => inv.alive).length;
-        if (aliveNow === 0) {
+        if (aliveNow <= TARGET_REMAINING_INVADERS) {
           state.invaders = createInvaderFormation();
           state.initialInvaderCount = INVADER_ROWS * INVADER_COLS;
           state.invaderDir = -1;
           state.alienShots = [];
           state.bunkers = createBunkers();
-        } else if (!state.initialInvaderCount) {
+        } else if (!state.initialInvaderCount || state.initialInvaderCount <= TARGET_REMAINING_INVADERS) {
           state.initialInvaderCount = aliveNow;
         }
       }
@@ -683,11 +683,10 @@
         update,
         getProgress() {
           const alive = state.invaders.filter((inv) => inv.alive).length;
-          const eliminated = state.visitInvadersEliminated || 0;
-          const target = Math.max(1, Math.min(TARGET_INVADERS_ELIMINATED, state.initialInvaderCount || TARGET_INVADERS_ELIMINATED));
-          const completed = eliminated >= target || alive === 0;
+          const startAlive = Math.max(TARGET_REMAINING_INVADERS + 1, state.initialInvaderCount || INVADER_ROWS * INVADER_COLS);
+          const completed = alive <= TARGET_REMAINING_INVADERS;
           return {
-            progress: completed ? 1 : Math.min(1, eliminated / target),
+            progress: completed ? 1 : Math.max(0, Math.min(1, (startAlive - alive) / (startAlive - TARGET_REMAINING_INVADERS))),
             completed
           };
         },

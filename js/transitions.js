@@ -372,13 +372,12 @@
   };
 
   // =========================================================================
-  // 3. Space Invaders -> Asteroids (1.0s)
-  // - Fade out defensive barriers
-  // - Morph remaining space invaders into asteroids of various sizes
-  // - Morph player cannon into Asteroids spaceship
-  // - Move player upward toward middle of screen and slow to a stop (keep x)
+  // 3a. Space Invaders -> Galaga (1.0s)
+  // - Fade out the defensive barriers
+  // - Morph the remaining space invaders into Galaga enemies
+  // - Morph player cannon into Galaga spaceship, keeping horizontal position
   // =========================================================================
-  transitions['space-invaders->asteroids'] = {
+  transitions['space-invaders->galaga'] = {
     duration: DEFAULT_TRANSITION_DURATION_SEC,
 
     prepare() {
@@ -393,9 +392,8 @@
       };
 
       const si = slides.spaceInvaders;
-      const ast = slides.asteroids;
+      const gal = slides.galaga;
 
-      // Deep-copy bunker cells so fade-out matches current eroded bunker state
       const bunkersSnap = siState.bunkers.map((b) => ({
         x: b.x,
         y: b.y,
@@ -405,66 +403,62 @@
       }));
       const invadersSnap = siState.invaders.filter((inv) => inv.alive).map((inv) => ({ ...inv }));
 
-      const shipX = clamp(siState.playerX + siState.playerW / 2, 0.05, 0.95);
-      const startCy = siState.playerY + siState.playerH / 2;
-      const targetCy = 0.50;
+      const playerCx = clamp(siState.playerX + siState.playerW / 2, 0.05, 0.95);
+      const startPlayerCy = siState.playerY + siState.playerH / 2;
 
-      // Morph each remaining space invader into an asteroid of varied size (large/medium/small)
+      // Group surviving invaders by row into centered Galaga formation slots
       const morphPairs = [];
-      let targetAsteroids;
+      let targetEnemies;
       if (invadersSnap.length > 0) {
-        const count = invadersSnap.length;
-        const largeCount = Math.min(2, Math.max(1, Math.floor(count / 6)));
-        const medCount = Math.min(3, Math.max(1, Math.floor(count / 4)));
-        const largeStep = count / largeCount;
-        const medStep = count / medCount;
-        const largeSet = new Set();
-        const medSet = new Set();
-        for (let k = 0; k < largeCount; k++) largeSet.add(Math.floor((k + 0.5) * largeStep));
-        for (let k = 0; k < medCount; k++) {
-          let idx = Math.floor((k + 0.25) * medStep);
-          while (largeSet.has(idx) && idx + 1 < count) idx++;
-          if (!largeSet.has(idx)) medSet.add(idx);
+        const byRow = [[], [], [], []];
+        for (let i = 0; i < invadersSnap.length; i++) {
+          const r = clamp(invadersSnap[i].row, 0, 3);
+          byRow[r].push(invadersSnap[i]);
         }
+        // Sort each row left-to-right for clean non-crossing morph paths
+        for (let r = 0; r < 4; r++) {
+          byRow[r].sort((a, b) => a.x - b.x);
+        }
+        // Ensure at least a couple of top-row green Bosses exist if row 0 was already cleared
+        const hasTopRow = byRow[0].length > 0;
+        const rowYs = [0.10, 0.215, 0.335, 0.455];
+        const rowTiers = [0, 1, 1, 2];
+        targetEnemies = [];
+        let promotedCount = 0;
 
-        targetAsteroids = invadersSnap.map((inv, idx) => {
-          const size = largeSet.has(idx) ? 3 : medSet.has(idx) ? 2 : 1;
-          const ix = inv.x + inv.w / 2;
-          const iy = inv.y + inv.h / 2;
-          let ax = ix;
-          let ay = iy;
-          // Keep safe spawn clearance from the ship's center arrival position
-          const dx = ax - shipX;
-          const dy = ay - targetCy;
-          const dist = Math.hypot(dx, dy);
-          const minSafe = ast.ASTEROID_TIERS[size].radius + 0.14;
-          if (dist < minSafe) {
-            const pushAngle = dist > 0.001 ? Math.atan2(dy, dx) : -Math.PI / 2;
-            ax = clamp(shipX + Math.cos(pushAngle) * minSafe, 0.08, 0.92);
-            ay = clamp(targetCy + Math.sin(pushAngle) * minSafe, 0.08, 0.92);
+        for (let r = 0; r < 4; r++) {
+          const list = byRow[r];
+          if (list.length === 0) continue;
+          const spacing = Math.min(0.072, 0.68 / Math.max(1, list.length));
+          const startX = 0.5 - ((list.length - 1) * spacing) / 2;
+          for (let c = 0; c < list.length; c++) {
+            const inv = list[c];
+            let tier = rowTiers[r];
+            if (!hasTopRow && promotedCount < 3 && r === byRow.findIndex((arr) => arr.length > 0)) {
+              tier = 0;
+              promotedCount++;
+            }
+            const homeX = clamp(startX + c * spacing, 0.14, 0.86);
+            const homeY = rowYs[r];
+            const enemy = gal.makeGalagaEnemy(homeX, homeY, tier);
+            targetEnemies.push(enemy);
+            morphPairs.push({ inv, enemy });
           }
-          const rock = ast.makeAsteroid(ax, ay, size);
-          morphPairs.push({ inv, rock });
-          return rock;
-        });
+        }
       } else {
-        targetAsteroids = ast.createSafeInitialAsteroids(shipX, targetCy);
+        targetEnemies = gal.createDefaultFormation();
       }
 
       const handoff = {
-        shipX,
-        shipY: targetCy,
-        shipVx: 0,
-        shipVy: 0,
-        shipAngle: -Math.PI / 2,
-        asteroids: targetAsteroids
+        playerX: playerCx,
+        enemies: targetEnemies
       };
 
       const render = (ctx, width, height, progress, eased) => {
         ctx.fillStyle = COLORS.bgMain;
         ctx.fillRect(0, 0, width, height);
 
-        // 1. Fade out Space Invaders defensive barriers
+        // 1. Fade out the 4 Space Invaders defensive barriers
         const fadeOut = Math.max(0, 1 - eased);
         if (fadeOut > 0.005) {
           ctx.save();
@@ -484,22 +478,19 @@
           ctx.restore();
         }
 
-        // 2. Morph each remaining space invader directly into its varied-size asteroid!
+        // 2. Morph remaining Space Invaders into Galaga enemies
         if (morphPairs.length > 0) {
           for (let i = 0; i < morphPairs.length; i++) {
-            const { inv, rock } = morphPairs[i];
-            const tier = ast.ASTEROID_TIERS[rock.size];
+            const { inv, enemy } = morphPairs[i];
             const ix = inv.x + inv.w / 2;
             const iy = inv.y + inv.h / 2;
-            const curX = lerp(ix, rock.x, eased) * width;
-            const curY = lerp(iy, rock.y, eased) * height;
+            const curX = lerp(ix, enemy.homeX, eased) * width;
+            const curY = lerp(iy, enemy.homeY, eased) * height;
+            const curW = lerp(inv.w, enemy.w, eased) * width;
+            const curH = lerp(inv.h, enemy.h, eased) * height;
 
-            // Fade out solid invader silhouette as it expands/shrinks toward rock size
             const invAlpha = clamp(1 - eased * 1.35, 0, 1);
             if (invAlpha > 0.01) {
-              const targetDiamPx = rock.radius * height * 1.65;
-              const curW = lerp(inv.w * width, targetDiamPx, eased);
-              const curH = lerp(inv.h * height, targetDiamPx, eased);
               ctx.save();
               ctx.globalAlpha = invAlpha;
               const pts = si.getInvaderPolygon(
@@ -514,10 +505,162 @@
               ctx.restore();
             }
 
-            // Morph in jagged hollow asteroid polygon from invader dimensions to final asteroid radius
+            const galAlpha = clamp((eased - 0.12) / 0.88, 0, 1);
+            if (galAlpha > 0.01) {
+              ctx.save();
+              ctx.globalAlpha = galAlpha;
+              const pts = gal.getGalagaEnemyPolygon(
+                enemy.tier,
+                progress * 8,
+                curX,
+                curY,
+                curW,
+                curH,
+                0
+              );
+              drawPolygon(ctx, pts, enemy.color, COLORS.strokeDark, 1);
+              ctx.restore();
+            }
+          }
+        } else if (eased > 0.01) {
+          ctx.save();
+          ctx.globalAlpha = eased;
+          for (let i = 0; i < targetEnemies.length; i++) {
+            const e = targetEnemies[i];
+            const pts = gal.getGalagaEnemyPolygon(e.tier, progress * 8, e.homeX * width, e.homeY * height, e.w * width, e.h * height, 0);
+            drawPolygon(ctx, pts, e.color, COLORS.strokeDark, 1);
+          }
+          ctx.restore();
+        }
+
+        // 3. Keep player's horizontal position and morph Space Invaders cannon -> Galaga starfighter
+        const cx = playerCx * width;
+        const cy = lerp(startPlayerCy, gal.PLAYER_Y, eased) * height;
+
+        const cannonAlpha = clamp(1 - eased * 1.4, 0, 1);
+        if (cannonAlpha > 0.01) {
+          const cw = lerp(siState.playerW, gal.PLAYER_W, eased) * width;
+          const ch = lerp(siState.playerH, gal.PLAYER_H, eased) * height;
+          ctx.save();
+          ctx.globalAlpha = cannonAlpha;
+          const pts = si.getPlayerCannonPolygon(cx - cw / 2, cy - ch / 2, cw, ch, 0);
+          drawPolygon(ctx, pts, COLORS.playerYellow, COLORS.strokeDark, 1);
+          ctx.restore();
+        }
+
+        const shipAlpha = clamp((eased - 0.15) / 0.85, 0, 1);
+        if (shipAlpha > 0.01) {
+          const sw = lerp(siState.playerW, gal.PLAYER_W, eased) * width;
+          const sh = lerp(siState.playerH, gal.PLAYER_H, eased) * height;
+          ctx.save();
+          ctx.globalAlpha = shipAlpha;
+          const pts = gal.getGalagaShipPolygon(cx, cy, sw, sh);
+          drawPolygon(ctx, pts, COLORS.playerLime, COLORS.strokeDark, 1);
+          ctx.restore();
+        }
+      };
+
+      return { handoff, render };
+    }
+  };
+
+  // =========================================================================
+  // 3b. Galaga -> Asteroids (1.0s)
+  // - Morph remaining Galaga enemies into asteroids of various sizes
+  // - Morph Galaga starfighter into Asteroids spaceship
+  // - Move player upward toward middle of screen and slow to a stop (keep x)
+  // =========================================================================
+  transitions['galaga->asteroids'] = {
+    duration: DEFAULT_TRANSITION_DURATION_SEC,
+
+    prepare() {
+      const gal = slides.galaga;
+      const ast = slides.asteroids;
+      const galState = window.galagaState || {
+        playerX: 0.5,
+        enemies: gal.createDefaultFormation()
+      };
+
+      const enemiesSnap = galState.enemies.filter((e) => e.alive).map((e) => ({ ...e }));
+      const shipX = clamp(galState.playerX, 0.05, 0.95);
+      const startCy = gal.PLAYER_Y;
+      const targetCy = 0.50;
+
+      // Morph each remaining Galaga enemy into an asteroid of varied size (large/medium/small)
+      const morphPairs = [];
+      let targetAsteroids;
+      if (enemiesSnap.length > 0) {
+        const count = enemiesSnap.length;
+        const largeCount = Math.min(2, Math.max(1, Math.floor(count / 4)));
+        const medCount = Math.min(3, Math.max(1, Math.floor(count / 3)));
+        const largeStep = count / largeCount;
+        const medStep = count / medCount;
+        const largeSet = new Set();
+        const medSet = new Set();
+        for (let k = 0; k < largeCount; k++) largeSet.add(Math.floor((k + 0.5) * largeStep));
+        for (let k = 0; k < medCount; k++) {
+          let idx = Math.floor((k + 0.25) * medStep);
+          while (largeSet.has(idx) && idx + 1 < count) idx++;
+          if (!largeSet.has(idx)) medSet.add(idx);
+        }
+
+        targetAsteroids = enemiesSnap.map((enemy, idx) => {
+          const size = largeSet.has(idx) ? 3 : medSet.has(idx) ? 2 : 1;
+          let ax = clamp(enemy.x, 0.08, 0.92);
+          let ay = clamp(enemy.y, 0.08, 0.92);
+          const dx = ax - shipX;
+          const dy = ay - targetCy;
+          const dist = Math.hypot(dx, dy);
+          const minSafe = ast.ASTEROID_TIERS[size].radius + 0.14;
+          if (dist < minSafe) {
+            const pushAngle = dist > 0.001 ? Math.atan2(dy, dx) : -Math.PI / 2;
+            ax = clamp(shipX + Math.cos(pushAngle) * minSafe, 0.08, 0.92);
+            ay = clamp(targetCy + Math.sin(pushAngle) * minSafe, 0.08, 0.92);
+          }
+          const rock = ast.makeAsteroid(ax, ay, size);
+          morphPairs.push({ enemy, rock });
+          return rock;
+        });
+      } else {
+        targetAsteroids = ast.createSafeInitialAsteroids(shipX, targetCy);
+      }
+
+      const handoff = {
+        shipX,
+        shipY: targetCy,
+        shipVx: 0,
+        shipVy: 0,
+        shipAngle: -Math.PI / 2,
+        asteroids: targetAsteroids
+      };
+
+      const render = (ctx, width, height, progress, eased) => {
+        ctx.fillStyle = COLORS.bgMain;
+        ctx.fillRect(0, 0, width, height);
+
+        // 1. Morph each remaining Galaga enemy directly into its varied-size asteroid!
+        if (morphPairs.length > 0) {
+          for (let i = 0; i < morphPairs.length; i++) {
+            const { enemy, rock } = morphPairs[i];
+            const tier = ast.ASTEROID_TIERS[rock.size];
+            const curX = lerp(enemy.x, rock.x, eased) * width;
+            const curY = lerp(enemy.y, rock.y, eased) * height;
+
+            const enemyAlpha = clamp(1 - eased * 1.35, 0, 1);
+            if (enemyAlpha > 0.01) {
+              const targetDiamPx = rock.radius * height * 1.65;
+              const curW = lerp(enemy.w * width, targetDiamPx, eased);
+              const curH = lerp(enemy.h * height, targetDiamPx, eased);
+              ctx.save();
+              ctx.globalAlpha = enemyAlpha;
+              const pts = gal.getGalagaEnemyPolygon(enemy.tier, enemy.phase + progress * 8, curX, curY, curW, curH, enemy.angle * (1 - eased));
+              drawPolygon(ctx, pts, enemy.color, COLORS.strokeDark, 1);
+              ctx.restore();
+            }
+
             const rockAlpha = clamp((eased - 0.12) / 0.88, 0, 1);
             if (rockAlpha > 0.01) {
-              const startR = Math.max(inv.w * width, inv.h * height) * 0.48;
+              const startR = Math.max(enemy.w * width, enemy.h * height) * 0.48;
               const endR = rock.radius * height;
               const baseR = lerp(startR, endR, eased);
               const spinAngle = rock.angle - (1 - eased) * 0.8;
@@ -549,53 +692,39 @@
           ctx.restore();
         }
 
-        // 3. Move player upward toward middle of screen with decelerating ease-out (slows to a stop)
-        //    Keep horizontal position unchanged and morph cannon polygon -> Asteroids dart ship
+        // 2. Move player upward toward middle of screen with decelerating ease-out (slows to a stop)
+        //    Keep horizontal position unchanged and morph Galaga ship (11 pts) -> Asteroids dart (11 pts)
         const moveOut = 1 - Math.pow(1 - progress, 3);
         const cx = shipX * width;
         const cy = lerp(startCy, targetCy, moveOut) * height;
 
-        // 13-vertex Space Invaders cannon centered at (0, 0)
-        const cw = siState.playerW * width;
-        const ch = siState.playerH * height;
-        const base12 = si.getPlayerCannonPolygon(-cw / 2, -ch / 2, cw, ch, 0);
-        const cannon13 = base12.concat([[0, ch / 2]]);
-
-        // 13-vertex Asteroids ship pointing straight up (-PI/2) centered at (0, 0)
+        const gal11 = gal.getGalagaShipPolygon(0, 0, gal.PLAYER_W * width, gal.PLAYER_H * height);
         const len = height * 0.038;
         const nose = [0, -len];
-        const leftWing = [-len * 0.62, len * 0.85];
         const rightWing = [len * 0.62, len * 0.85];
         const rearNotch = [0, len * 0.42];
+        const leftWing = [-len * 0.62, len * 0.85];
         const ptOn = (p0, p1, f) => [lerp(p0[0], p1[0], f), lerp(p0[1], p1[1], f)];
-        const ship13 = [
-          leftWing,
-          ptOn(leftWing, nose, 0.2),
-          ptOn(leftWing, nose, 0.4),
-          ptOn(leftWing, nose, 0.6),
-          ptOn(leftWing, nose, 0.8),
+        const ast11 = [
           nose,
-          nose,
-          ptOn(nose, rightWing, 0.2),
-          ptOn(nose, rightWing, 0.4),
-          ptOn(nose, rightWing, 0.6),
-          ptOn(nose, rightWing, 0.8),
+          ptOn(nose, rightWing, 0.35),
+          ptOn(nose, rightWing, 0.72),
           rightWing,
-          rearNotch
+          ptOn(rightWing, rearNotch, 0.5),
+          rearNotch,
+          rearNotch,
+          ptOn(rearNotch, leftWing, 0.5),
+          leftWing,
+          ptOn(leftWing, nose, 0.28),
+          ptOn(leftWing, nose, 0.65)
         ];
 
-        const morphed = cannon13.map((pt, i) => [
-          cx + lerp(pt[0], ship13[i][0], eased),
-          cy + lerp(pt[1], ship13[i][1], eased)
+        const morphed = gal11.map((pt, i) => [
+          cx + lerp(pt[0], ast11[i][0], eased),
+          cy + lerp(pt[1], ast11[i][1], eased)
         ]);
 
-        // Smoothly shift color from #FFFF00 -> #EEFF41
-        const rCol = Math.round(lerp(255, 238, eased));
-        const gCol = 255;
-        const bCol = Math.round(lerp(0, 65, eased));
-        const fillCol = `rgb(${rCol}, ${gCol}, ${bCol})`;
-
-        // Subtle upward deceleration thruster glow in the first portion of the climb
+        // Deceleration thruster glow while gliding upward
         const flameAlpha = Math.sin(progress * Math.PI) * 0.85;
         if (flameAlpha > 0.05) {
           const flameLen = len * (0.5 + 0.35 * Math.sin(progress * 38)) * (1 - progress * 0.5);
@@ -615,7 +744,7 @@
           ctx.restore();
         }
 
-        drawPolygon(ctx, morphed, fillCol, COLORS.strokeDark, 1);
+        drawPolygon(ctx, morphed, COLORS.playerLime, COLORS.strokeDark, 1);
       };
 
       return { handoff, render };
@@ -623,26 +752,145 @@
   };
 
   // =========================================================================
-  // 4. Asteroids -> Lunar Lander (0.5s)
-  // - Drive the player's ship to the upper-left area facing right with a
-  //   small rightward velocity
-  // - Slide the Lunar Lander ground upward from the bottom
+  // 4a. Asteroids -> Star Castle (1.0s)
+  // - Drive the player's ship away from the center of the map
+  // - Fade in the Star Castle (2 layers of 12-segment shields + center cannon)
   // =========================================================================
-  transitions['asteroids->lunar-lander'] = {
+  transitions['asteroids->star-castle'] = {
     duration: DEFAULT_TRANSITION_DURATION_SEC,
 
     prepare() {
+      const ast = slides.asteroids;
+      const sc = slides.starCastle;
       const astState = window.asteroidsState || {
         ship: { x: 0.5, y: 0.5, vx: 0, vy: 0, angle: -Math.PI / 2 },
         asteroids: [],
         bullets: []
       };
 
-      const ast = slides.asteroids;
-      const ll = slides.lunarLander;
       const ship0 = { ...astState.ship };
-      const asteroidsSnap = astState.asteroids.map((a) => ({ ...a }));
-      const bulletsSnap = astState.bullets.map((b) => ({ ...b }));
+      const asteroidsSnap = (astState.asteroids || []).map((a) => ({ ...a }));
+      const bulletsSnap = (astState.bullets || []).map((b) => ({ ...b }));
+
+      // Drive ship away from center (if already far from center, keep its safe outer angle; otherwise drive to lower-left 0.14, 0.72)
+      const dx0 = ship0.x - 0.5;
+      const dy0 = ship0.y - 0.5;
+      const dist0 = Math.hypot(dx0, dy0);
+      let targetX = 0.14;
+      let targetY = 0.72;
+      if (dist0 >= 0.34) {
+        targetX = clamp(ship0.x, 0.08, 0.92);
+        targetY = clamp(ship0.y, 0.10, 0.88);
+      } else if (dist0 > 0.04) {
+        const outAngle = Math.atan2(dy0, dx0);
+        targetX = clamp(0.5 + Math.cos(outAngle) * 0.38, 0.10, 0.90);
+        targetY = clamp(0.5 + Math.sin(outAngle) * 0.36, 0.12, 0.86);
+      }
+      const targetAngle = Math.atan2(0.5 - targetY, 0.5 - targetX);
+      const deltaAngle = Math.atan2(
+        Math.sin(targetAngle - ship0.angle),
+        Math.cos(targetAngle - ship0.angle)
+      );
+
+      const previewRings = sc.createShieldRings();
+      const previewCannon = {
+        angle: Math.atan2(targetY - 0.5, targetX - 0.5),
+        alive: true
+      };
+      const endRingAngles = [
+        (previewRings[0].angle + previewRings[0].rotSpeed * DEFAULT_TRANSITION_DURATION_SEC + Math.PI * 2) % (Math.PI * 2),
+        (previewRings[1].angle + previewRings[1].rotSpeed * DEFAULT_TRANSITION_DURATION_SEC + Math.PI * 2) % (Math.PI * 2)
+      ];
+
+      const handoff = {
+        ship: {
+          x: targetX,
+          y: targetY,
+          vx: 0,
+          vy: 0,
+          angle: targetAngle
+        },
+        ringAngles: endRingAngles
+      };
+
+      const render = (ctx, width, height, progress, eased) => {
+        ctx.fillStyle = COLORS.bgMain;
+        ctx.fillRect(0, 0, width, height);
+
+        // 1. Fade out any remaining asteroids/bullets (e.g. if skipped via N)
+        const fadeOut = Math.max(0, 1 - eased);
+        if (fadeOut > 0.01) {
+          ctx.save();
+          ctx.globalAlpha = fadeOut;
+          for (let i = 0; i < asteroidsSnap.length; i++) {
+            const a = asteroidsSnap[i];
+            const tier = ast.ASTEROID_TIERS[a.size];
+            const ax = a.x * width;
+            const ay = a.y * height;
+            const baseR = a.radius * height;
+            const pts = a.offsets.map((o) => [
+              ax + Math.cos(o.a + a.angle) * baseR * o.r,
+              ay + Math.sin(o.a + a.angle) * baseR * o.r
+            ]);
+            drawPolygon(ctx, pts, null, tier.color, tier.lineWidth);
+          }
+          const bulletR = Math.max(3.5, height * 0.009);
+          for (let i = 0; i < bulletsSnap.length; i++) {
+            const b = bulletsSnap[i];
+            ctx.beginPath();
+            ctx.arc(b.x * width, b.y * height, bulletR, 0, Math.PI * 2);
+            ctx.fillStyle = COLORS.playerLime;
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+
+        // 2. Fade in the rotating Star Castle (2 layers of 12 segments + center cannon)
+        if (eased > 0.01) {
+          const animRings = previewRings.map((r) => ({
+            ...r,
+            angle: r.angle + r.rotSpeed * progress * DEFAULT_TRANSITION_DURATION_SEC
+          }));
+          sc.drawStarCastle(ctx, width, height, animRings, previewCannon, eased);
+        }
+
+        // 3. Drive player ship smoothly away from the center of the map
+        const curShip = {
+          x: lerp(ship0.x, targetX, eased),
+          y: lerp(ship0.y, targetY, eased),
+          angle: ship0.angle + deltaAngle * eased,
+          thrustPhase: progress * 36
+        };
+        sc.drawShip(ctx, width, height, curShip, progress < 0.85);
+      };
+
+      return { handoff, render };
+    }
+  };
+
+  // =========================================================================
+  // 4b. Star Castle -> Lunar Lander (1.0s)
+  // - Drive the player's ship to the upper-left area facing right with a
+  //   small rightward velocity
+  // - Slide the Lunar Lander ground upward from the bottom
+  // =========================================================================
+  transitions['star-castle->lunar-lander'] = {
+    duration: DEFAULT_TRANSITION_DURATION_SEC,
+
+    prepare() {
+      const sc = slides.starCastle;
+      const ll = slides.lunarLander;
+      const scState = window.starCastleState || {
+        ship: { x: 0.14, y: 0.72, vx: 0, vy: 0, angle: -Math.PI / 4 },
+        rings: sc.createShieldRings(),
+        cannon: { angle: 0, alive: false },
+        bullets: []
+      };
+
+      const ship0 = { ...scState.ship };
+      const ringsSnap = (scState.rings || []).map((r) => ({ ...r, segments: r.segments.slice() }));
+      const cannonSnap = { ...scState.cannon };
+      const bulletsSnap = (scState.bullets || []).map((b) => ({ ...b }));
 
       // Target upper-left position facing right (angle = 0) with small rightward velocity
       const targetX = 0.14;
@@ -676,24 +924,13 @@
         ctx.fillStyle = COLORS.bgMain;
         ctx.fillRect(0, 0, width, height);
 
-        // 1. Fade out any remaining asteroids/bullets (e.g. if skipped via N)
+        // 1. Fade out remaining Star Castle shields/cannon/bullets
         const fadeOut = Math.max(0, 1 - eased);
         if (fadeOut > 0.01) {
+          sc.drawStarCastle(ctx, width, height, ringsSnap, cannonSnap, fadeOut);
+          const bulletR = Math.max(3.5, height * 0.009);
           ctx.save();
           ctx.globalAlpha = fadeOut;
-          for (let i = 0; i < asteroidsSnap.length; i++) {
-            const a = asteroidsSnap[i];
-            const tier = ast.ASTEROID_TIERS[a.size];
-            const ax = a.x * width;
-            const ay = a.y * height;
-            const baseR = a.radius * height;
-            const pts = a.offsets.map((o) => [
-              ax + Math.cos(o.a + a.angle) * baseR * o.r,
-              ay + Math.sin(o.a + a.angle) * baseR * o.r
-            ]);
-            drawPolygon(ctx, pts, null, tier.color, tier.lineWidth);
-          }
-          const bulletR = Math.max(3.5, height * 0.009);
           for (let i = 0; i < bulletsSnap.length; i++) {
             const b = bulletsSnap[i];
             ctx.beginPath();
