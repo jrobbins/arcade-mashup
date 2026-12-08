@@ -7,6 +7,8 @@
     DEFAULT_TRANSITION_DURATION_SEC,
     keys,
     justPressed,
+    codeDown,
+    codeJustPressed,
     sound,
     createHiDPICanvas,
     drawPolygon
@@ -31,6 +33,7 @@
   ];
 
   const LAVA_Y = 0.905;
+  const TARGET_KNIGHTS_DEFEATED = 10;
 
   function makeEnemy(x, y, facing = 1) {
     return {
@@ -68,7 +71,8 @@
       bursts: [],
       lavaPhase: 0,
       wave: 1,
-      waveTimer: 0
+      waveTimer: 0,
+      visitKnightsDefeated: 0
     };
   }
 
@@ -213,12 +217,32 @@
     transition: 'slide-from-right',
     transitionDuration: DEFAULT_TRANSITION_DURATION_SEC,
     stateVarName: 'joustState',
+    PLATFORMS,
+    LAVA_Y,
+    drawPlatform,
+    drawRider,
+    makeEnemy,
 
-    mount(mainEl) {
+    mount(mainEl, handoff) {
       if (!window.joustState) {
         window.joustState = createInitialJoustState();
       }
       const state = window.joustState;
+
+      if (handoff || (state.visitKnightsDefeated || 0) >= TARGET_KNIGHTS_DEFEATED) {
+        const fresh = createInitialJoustState();
+        if (handoff) {
+          if (typeof handoff.playerX === 'number') fresh.player.x = Math.max(0.06, Math.min(0.94, handoff.playerX));
+          if (typeof handoff.playerY === 'number') fresh.player.y = Math.max(0.10, Math.min(0.76, handoff.playerY));
+          fresh.player.vx = 0;
+          fresh.player.vy = 0;
+          fresh.player.invulnTimer = 1.0;
+        }
+        Object.assign(state, fresh);
+      } else {
+        state.visitKnightsDefeated = 0;
+      }
+
       const surface = createHiDPICanvas(mainEl);
 
       function spawnBurst(x, y, color, count = 7) {
@@ -291,12 +315,12 @@
         p.invulnTimer = Math.max(0, p.invulnTimer - dt);
         p.wingFlap = Math.max(0, p.wingFlap - dt * 5.5);
 
-        // Horizontal acceleration & glide
+        // Horizontal acceleration & glide (Arrow keys or A/D)
         const accel = p.grounded ? 1.15 : 0.72;
-        if (keys.ArrowLeft) {
+        if (keys.ArrowLeft || codeDown.KeyA) {
           p.vx -= accel * dt;
           p.facing = -1;
-        } else if (keys.ArrowRight) {
+        } else if (keys.ArrowRight || codeDown.KeyD) {
           p.vx += accel * dt;
           p.facing = 1;
         } else if (p.grounded) {
@@ -306,8 +330,8 @@
         }
         p.vx = Math.max(-0.44, Math.min(0.44, p.vx));
 
-        // Flap wings on Spacebar or ArrowUp
-        if (justPressed.Space || justPressed.ArrowUp) {
+        // Flap wings on Spacebar, ArrowUp, or W
+        if (justPressed.Space || justPressed.ArrowUp || codeJustPressed.KeyW) {
           p.vy = Math.max(-0.56, p.vy - 0.38);
           if (p.vy > -0.28) p.vy = -0.34;
           p.wingFlap = 1;
@@ -369,6 +393,7 @@
                 grounded: false
               });
               state.enemies.splice(i, 1);
+              state.visitKnightsDefeated = (state.visitKnightsDefeated || 0) + 1;
               p.vy = -0.24;
               sound.beep(660, 0.09, 'square', 0.05);
             } else if (e.y < p.y - 0.016 && p.invulnTimer <= 0) {
@@ -405,18 +430,15 @@
           }
         }
 
-        // Spawn next wave when all enemies and eggs are cleared
-        if (state.enemies.length === 0 && state.eggs.length === 0) {
+        // Keep enemy knights coming briskly until 10 knights are defeated
+        if (state.enemies.length < 3 && (state.visitKnightsDefeated || 0) < TARGET_KNIGHTS_DEFEATED) {
           state.waveTimer += dt;
-          if (state.waveTimer >= 1.0) {
+          if (state.waveTimer >= (state.enemies.length === 0 ? 0.55 : 1.8)) {
             state.waveTimer = 0;
             state.wave += 1;
-            const count = Math.min(4, 2 + Math.floor(state.wave / 2));
-            for (let k = 0; k < count; k++) {
-              const pad = SPAWN_PADS[(k + 1) % SPAWN_PADS.length];
-              state.enemies.push(makeEnemy(pad.x, pad.y - 0.04, k % 2 === 0 ? 1 : -1));
-            }
-            sound.beep(540, 0.12, 'triangle', 0.045);
+            const pad = SPAWN_PADS[state.wave % SPAWN_PADS.length];
+            state.enemies.push(makeEnemy(pad.x, pad.y - 0.04, state.wave % 2 === 0 ? 1 : -1));
+            sound.beep(540, 0.10, 'triangle', 0.04);
           }
         }
 
@@ -507,6 +529,13 @@
 
       return {
         update,
+        getProgress() {
+          const defeated = state.visitKnightsDefeated || 0;
+          return {
+            progress: Math.min(1, defeated / TARGET_KNIGHTS_DEFEATED),
+            completed: defeated >= TARGET_KNIGHTS_DEFEATED
+          };
+        },
         render,
         unmount() {
           surface.destroy();

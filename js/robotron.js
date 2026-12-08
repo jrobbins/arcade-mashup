@@ -307,6 +307,8 @@
     return { grunts, electrodes, humans };
   }
 
+  const TARGET_ENEMIES_DESTROYED = 10;
+
   function createInitialRobotronState() {
     const wave = createWaveEntities(0.50, 0.48);
     return {
@@ -324,7 +326,8 @@
       grunts: wave.grunts,
       electrodes: wave.electrodes,
       humans: wave.humans,
-      bursts: []
+      bursts: [],
+      visitEnemiesDestroyed: 0
     };
   }
 
@@ -335,12 +338,37 @@
     transition: 'slide-from-right',
     transitionDuration: DEFAULT_TRANSITION_DURATION_SEC,
     stateVarName: 'robotronState',
+    drawGrunt,
+    drawElectrode,
+    drawFamilyHuman,
+    createWaveEntities,
 
-    mount(mainEl) {
+    mount(mainEl, handoff) {
       if (!window.robotronState) {
         window.robotronState = createInitialRobotronState();
       }
       const state = window.robotronState;
+
+      if (handoff || (state.visitEnemiesDestroyed || 0) >= TARGET_ENEMIES_DESTROYED) {
+        const fresh = createInitialRobotronState();
+        if (handoff) {
+          if (typeof handoff.playerX === 'number') fresh.player.x = Math.max(0.05, Math.min(0.95, handoff.playerX));
+          if (typeof handoff.playerY === 'number') fresh.player.y = Math.max(0.14, Math.min(0.92, handoff.playerY));
+          fresh.player.invulnTimer = 1.0;
+          const wave = createWaveEntities(fresh.player.x, fresh.player.y);
+          fresh.electrodes = wave.electrodes;
+          fresh.humans = wave.humans;
+          if (Array.isArray(handoff.grunts) && handoff.grunts.length > 0) {
+            fresh.grunts = handoff.grunts.concat(wave.grunts.slice(0, Math.max(2, 6 - handoff.grunts.length)));
+          } else {
+            fresh.grunts = wave.grunts;
+          }
+        }
+        Object.assign(state, fresh);
+      } else {
+        state.visitEnemiesDestroyed = 0;
+      }
+
       const surface = createHiDPICanvas(mainEl);
 
       function spawnBurst(x, y, color, count = 6) {
@@ -428,6 +456,7 @@
             if (dx * dx + dy * dy < 0.048 * 0.048) {
               spawnBurst(g.x, g.y, COLORS.brightRed, 6);
               state.grunts.splice(gi, 1);
+              state.visitEnemiesDestroyed = (state.visitEnemiesDestroyed || 0) + 1;
               hit = true;
               sound.beep(480, 0.055, 'triangle', 0.045);
               break;
@@ -442,6 +471,7 @@
               if (dx * dx + dy * dy < 0.038 * 0.038) {
                 spawnBurst(e.x, e.y, COLORS.joustPad, 5);
                 state.electrodes.splice(ei, 1);
+                state.visitEnemiesDestroyed = (state.visitEnemiesDestroyed || 0) + 1;
                 hit = true;
                 sound.beep(600, 0.045, 'square', 0.035);
                 break;
@@ -582,6 +612,13 @@
 
       return {
         update,
+        getProgress() {
+          const destroyed = state.visitEnemiesDestroyed || 0;
+          return {
+            progress: Math.min(1, destroyed / TARGET_ENEMIES_DESTROYED),
+            completed: destroyed >= TARGET_ENEMIES_DESTROYED
+          };
+        },
         render,
         unmount() {
           surface.destroy();

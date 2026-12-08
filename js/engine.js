@@ -74,11 +74,14 @@
 
   let paused = false;
   let anyKeyJustPressed = false;
+  let textInputCapture = false;
+  let typedKeys = [];
   let onPauseChange = null;
   let onAdvanceShortcut = null;
 
   function clearJustPressed() {
     anyKeyJustPressed = false;
+    typedKeys.length = 0;
     for (const k of Object.keys(justPressed)) {
       justPressed[k] = false;
     }
@@ -89,6 +92,7 @@
 
   function clearAllKeys() {
     anyKeyJustPressed = false;
+    typedKeys.length = 0;
     for (const k of Object.keys(keys)) {
       keys[k] = false;
       justPressed[k] = false;
@@ -161,6 +165,22 @@
   }
 
   window.addEventListener('keydown', (e) => {
+    // When active slide captures direct text input (e.g. High Scores initials), let letters/dot/dash/Backspace through
+    if (textInputCapture && !paused && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (e.key === 'Backspace') {
+        e.preventDefault();
+        typedKeys.push('Backspace');
+        sound.unlock();
+        return;
+      }
+      if (e.key && e.key.length === 1 && /^[a-zA-Z.\-]$/.test(e.key)) {
+        e.preventDefault();
+        typedKeys.push(e.key.toUpperCase());
+        sound.unlock();
+        return;
+      }
+    }
+
     if (e.code === 'KeyN' || e.key === 'n' || e.key === 'N') {
       e.preventDefault();
       if (!e.repeat && typeof onAdvanceShortcut === 'function') {
@@ -369,6 +389,10 @@
       return { def, slideEl, mainEl, countdownBar, titleEl, instance };
     }
 
+    function syncTextCapture() {
+      textInputCapture = Boolean(!transitioning && activeEntry && activeEntry.def && activeEntry.def.captureTypedKeys);
+    }
+
     function resolveTargetIndex(fromIndex, overrideTitle) {
       let targetIdx;
       if (overrideTitle) {
@@ -404,6 +428,7 @@
       const customTrans = window.ArcadeMashup.transitions[transitionKey];
 
       transitioning = true;
+      textInputCapture = false;
       transitionElapsed = 0;
       transitionDuration = (customTrans && customTrans.duration) || fromDef.transitionDuration || DEFAULT_TRANSITION_DURATION_SEC;
 
@@ -474,6 +499,7 @@
       incomingEntry = null;
       transitioning = false;
       elapsedInSlide = 0;
+      syncTextCapture();
     }
 
     onPauseChange = (isPaused) => {
@@ -574,6 +600,7 @@
     }
 
     activeEntry = mountSlideAtIndex(0);
+    syncTextCapture();
     requestAnimationFrame(tick);
   }
 
@@ -586,6 +613,7 @@
     codeDown,
     codeJustPressed,
     wasAnyKeyPressed: () => anyKeyJustPressed,
+    getTypedKeys: () => typedKeys.slice(),
     getRobotronMoveVector,
     getRobotronFireVector,
     isPaused: () => paused,

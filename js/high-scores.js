@@ -7,6 +7,7 @@
     DEFAULT_TRANSITION_DURATION_SEC,
     justPressed,
     codeJustPressed,
+    getTypedKeys,
     sound,
     createHiDPICanvas,
     drawPolygon
@@ -202,6 +203,7 @@
     transition: 'slide-from-right',
     transitionDuration: DEFAULT_TRANSITION_DURATION_SEC,
     stateVarName: 'highScoresState',
+    captureTypedKeys: true,
     KEYBOARD_ROWS,
     MOCK_SCORES,
     MENU_OPTIONS,
@@ -221,6 +223,44 @@
 
       const surface = createHiDPICanvas(mainEl);
 
+      function applyCharSelection(ch) {
+        if (ch === '✓') {
+          state.confirmed = true;
+          sound.beep(780, 0.14, 'triangle', 0.055);
+        } else if (ch === '⬅' || ch === 'Backspace') {
+          state.keyRow = 2;
+          state.keyCol = 8;
+          if (state.cursorSlot > 0) {
+            state.cursorSlot -= 1;
+            state.initials[state.cursorSlot] = 'A';
+          } else {
+            state.initials[0] = 'A';
+          }
+          sound.beep(260, 0.05, 'sawtooth', 0.04);
+        } else {
+          // Highlight the typed character on the on-screen keyboard
+          for (let r = 0; r < KEYBOARD_ROWS.length; r++) {
+            const cIdx = KEYBOARD_ROWS[r].indexOf(ch);
+            if (cIdx >= 0) {
+              state.keyRow = r;
+              state.keyCol = cIdx;
+              break;
+            }
+          }
+          const slot = Math.min(2, state.cursorSlot);
+          state.initials[slot] = ch;
+          if (state.cursorSlot < 3) {
+            state.cursorSlot += 1;
+          }
+          if (state.cursorSlot >= 3) {
+            // Move selector cleanly onto the checkmark for easy confirmation
+            state.keyRow = 2;
+            state.keyCol = 9;
+          }
+          sound.beep(620, 0.05, 'triangle', 0.045);
+        }
+      }
+
       function update(dt) {
         state.pulseClock += dt;
         if (state.confirmed) return;
@@ -228,46 +268,30 @@
         const rows = KEYBOARD_ROWS.length;
         const cols = KEYBOARD_ROWS[0].length;
 
-        if (justPressed.ArrowLeft || codeJustPressed.KeyA) {
+        // Only Arrow keys move the yellow box selector (ASWD types letters directly!)
+        if (justPressed.ArrowLeft) {
           state.keyCol = (state.keyCol + cols - 1) % cols;
           sound.beep(420, 0.03, 'square', 0.03);
-        } else if (justPressed.ArrowRight || codeJustPressed.KeyD) {
+        } else if (justPressed.ArrowRight) {
           state.keyCol = (state.keyCol + 1) % cols;
           sound.beep(420, 0.03, 'square', 0.03);
-        } else if (justPressed.ArrowUp || codeJustPressed.KeyW) {
+        } else if (justPressed.ArrowUp) {
           state.keyRow = (state.keyRow + rows - 1) % rows;
           sound.beep(460, 0.03, 'square', 0.03);
-        } else if (justPressed.ArrowDown || codeJustPressed.KeyS) {
+        } else if (justPressed.ArrowDown) {
           state.keyRow = (state.keyRow + 1) % rows;
           sound.beep(460, 0.03, 'square', 0.03);
         }
 
-        if (justPressed.Space) {
+        // Direct typing of any letter A-Z, '.', '-', or Backspace selects & adds immediately
+        const typed = getTypedKeys();
+        for (let i = 0; i < typed.length; i++) {
+          applyCharSelection(typed[i]);
+        }
+
+        if (justPressed.Space || codeJustPressed.Enter || codeJustPressed.NumpadEnter) {
           const ch = KEYBOARD_ROWS[state.keyRow][state.keyCol];
-          if (ch === '✓') {
-            state.confirmed = true;
-            sound.beep(780, 0.14, 'triangle', 0.055);
-          } else if (ch === '⬅') {
-            if (state.cursorSlot > 0) {
-              state.cursorSlot -= 1;
-              state.initials[state.cursorSlot] = 'A';
-            } else {
-              state.initials[0] = 'A';
-            }
-            sound.beep(260, 0.05, 'sawtooth', 0.04);
-          } else {
-            const slot = Math.min(2, state.cursorSlot);
-            state.initials[slot] = ch;
-            if (state.cursorSlot < 3) {
-              state.cursorSlot += 1;
-            }
-            if (state.cursorSlot >= 3) {
-              // Move selector cleanly onto the checkmark for easy confirmation
-              state.keyRow = 2;
-              state.keyCol = 9;
-            }
-            sound.beep(620, 0.05, 'triangle', 0.045);
-          }
+          applyCharSelection(ch);
         }
       }
 

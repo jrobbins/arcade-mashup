@@ -1793,7 +1793,7 @@
         history: (qState.qix.history || []).map((s) => s.slice())
       };
 
-      const targetWummelNx = targ.roadX(4);
+      const targetWummelNx = targ.roadX(5);
       const targetWummelNy = targ.roadY(targ.ROAD_ROWS - 1);
       const totalBuildings = targ.BUILDING_COLS * targ.BUILDING_ROWS;
 
@@ -1918,7 +1918,7 @@
         if (wummelAlpha > 0.01) {
           ctx.save();
           ctx.globalAlpha = wummelAlpha;
-          targ.drawWummel(ctx, px, py, height * 0.062 * (0.7 + 0.3 * wummelAlpha), 0, 'slow', progress * 18);
+          targ.drawWummel(ctx, px, py, height * 0.062 * (0.7 + 0.3 * wummelAlpha), Math.PI, 'slow', progress * 18);
           ctx.restore();
         }
       };
@@ -1968,6 +1968,609 @@
       };
 
       return { handoff: null, render };
+    }
+  };
+
+  // Helper: draw Pac-Man maze walls + pellets with arbitrary alpha (reused by targ->pacman and pacman->frogger)
+  function drawPacmanMazePreview(ctx, width, height, pm, pellets, alpha) {
+    if (alpha <= 0.01) return;
+    const { cell, offsetX, offsetY } = pm.getMazeLayout(width, height);
+    const wallColor = COLORS.wallGreen;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    // Draw wall cells cleanly as connected green bars matching Pac-Man's style
+    const barThickness = Math.max(3, cell * 0.24);
+    ctx.strokeStyle = wallColor;
+    ctx.lineWidth = barThickness;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    for (let r = 0; r < pm.ROWS; r++) {
+      for (let c = 0; c < pm.COLS; c++) {
+        const ch = pm.MAZE_TEMPLATE[r][c];
+        if (ch === 'G') {
+          ctx.fillStyle = COLORS.lightGrey;
+          ctx.fillRect(offsetX + c * cell, offsetY + r * cell + cell * 0.42, cell, Math.max(2, cell * 0.16));
+          continue;
+        }
+        if (ch !== '#') continue;
+        const cx = offsetX + (c + 0.5) * cell;
+        const cy = offsetY + (r + 0.5) * cell;
+        let conn = false;
+        if (c + 1 < pm.COLS && pm.MAZE_TEMPLATE[r][c + 1] === '#') {
+          ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + cell, cy); ctx.stroke();
+          conn = true;
+        }
+        if (r + 1 < pm.ROWS && pm.MAZE_TEMPLATE[r + 1][c] === '#') {
+          ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx, cy + cell); ctx.stroke();
+          conn = true;
+        }
+        if (!conn) {
+          ctx.beginPath(); ctx.arc(cx, cy, barThickness / 2, 0, Math.PI * 2); ctx.fillStyle = wallColor; ctx.fill();
+        }
+      }
+    }
+
+    // White dots & blue power pellets
+    const dotR = Math.max(3, cell * 0.16);
+    const powerR = Math.max(6, cell * 0.34);
+    for (let r = 0; r < pm.ROWS; r++) {
+      for (let c = 0; c < pm.COLS; c++) {
+        const item = pellets[r] && pellets[r][c];
+        if (!item) continue;
+        const cx = offsetX + (c + 0.5) * cell;
+        const cy = offsetY + (r + 0.5) * cell;
+        ctx.beginPath();
+        ctx.arc(cx, cy, item === 2 ? powerR : dotR, 0, Math.PI * 2);
+        ctx.fillStyle = item === 2 ? COLORS.blue3 : COLORS.white;
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  // Helper: draw Frogger map background (banks, river, median, grey highway) with alpha
+  function drawFroggerMapPreview(ctx, width, height, fr, alpha) {
+    if (alpha <= 0.01) return;
+    const shared = window.ArcadeMashup.froggerShared;
+    const bx = shared.BAND_LEFT * width;
+    const bw = shared.BAND_W * width;
+    const laneH = fr.LANE_H * height;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    // River (rows 1-2)
+    const riverTop = (fr.ROW_CENTERS[1] - fr.LANE_H * 0.55) * height;
+    const riverBot = (fr.ROW_CENTERS[2] + fr.LANE_H * 0.55) * height;
+    ctx.fillStyle = COLORS.frogNavy;
+    ctx.fillRect(bx, riverTop, bw, riverBot - riverTop);
+
+    // Middle grass median (row 3)
+    const medY = (fr.ROW_CENTERS[3] - fr.LANE_H * 0.5) * height;
+    drawPolygon(ctx, [[bx, medY], [bx + bw, medY], [bx + bw, medY + laneH], [bx, medY + laneH]], COLORS.tempestWeb, COLORS.strokeDark, 1);
+
+    // 4-lane grey highway (rows 4-7)
+    const roadTop = (fr.ROW_CENTERS[4] - fr.LANE_H * 0.5) * height;
+    const roadBot = (fr.ROW_CENTERS[7] + fr.LANE_H * 0.5) * height;
+    ctx.fillStyle = '#666666';
+    ctx.fillRect(bx, roadTop, bw, roadBot - roadTop);
+
+    ctx.strokeStyle = COLORS.cream;
+    ctx.lineWidth = Math.max(1.5, height * 0.0025);
+    ctx.setLineDash([width * 0.025, width * 0.025]);
+    for (let r = 4; r <= 6; r++) {
+      const ly = ((fr.ROW_CENTERS[r] + fr.ROW_CENTERS[r + 1]) / 2) * height;
+      ctx.beginPath(); ctx.moveTo(bx, ly); ctx.lineTo(bx + bw, ly); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    shared.drawTopLilyBar(ctx, width, height, [false, false, false, false, false]);
+    shared.drawBottomBank(ctx, width, height);
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 11. Targ -> Pac-Man (1.0s)
+  // - Morph Targ building grid into Pac-Man maze
+  // - Morph Wummel into Pac-Man keeping it as close as possible to its position
+  // - Morph the 3 remaining Targs into the 3 Pac-Man ghosts
+  // =========================================================================
+  transitions['targ->pacman'] = {
+    duration: DEFAULT_TRANSITION_DURATION_SEC,
+
+    prepare(fromEntry, toDef, size) {
+      const targ = slides.targ;
+      const pm = slides.pacman;
+      const tState = window.targState || {
+        wummel: { col: 5, row: 5, dir: 'L', speedMode: 'slow', wheelPhase: 0 },
+        targs: []
+      };
+
+      const W = size.width;
+      const H = size.height;
+      const layout = pm.getMazeLayout(W, H);
+      const wStartNx = targ.roadX(tState.wummel.col);
+      const wStartNy = targ.roadY(tState.wummel.row);
+      const dirMap = { U: 'up', D: 'down', L: 'left', R: 'right' };
+      const wDirAngle = { U: -Math.PI / 2, D: Math.PI / 2, L: Math.PI, R: 0 }[tState.wummel.dir] || Math.PI;
+      const pmDir = dirMap[tState.wummel.dir] || 'left';
+
+      // Snap Pac-Man to nearest valid corridor tile to Wummel's screen location
+      const pmTile = pm.findNearestCorridorTile(wStartNx, wStartNy, W, H);
+      const pmTargetNx = (layout.offsetX + pmTile.x * layout.cell) / W;
+      const pmTargetNy = (layout.offsetY + pmTile.y * layout.cell) / H;
+
+      // Pick up to 3 alive Targs (or fallback to top 3) to morph into the 3 Pac-Man ghosts
+      const aliveTargs = (tState.targs || []).filter((t) => t.alive).slice(0, 3);
+      while (aliveTargs.length < 3) {
+        aliveTargs.push({ col: 2 + aliveTargs.length * 3, row: 1, dir: 'D' });
+      }
+      const ghostColors = [COLORS.ghostRed, COLORS.ghostOrange, COLORS.ghostPurple];
+      const ghostPairs = aliveTargs.map((t, i) => {
+        const sx = targ.roadX(t.col);
+        const sy = targ.roadY(t.row);
+        const tile = pm.findNearestCorridorTile(sx, sy, W, H, { x: pmTile.x, y: pmTile.y, minDist: 3.5 });
+        return {
+          startNx: sx,
+          startNy: sy,
+          startAngle: { U: -Math.PI / 2, D: Math.PI / 2, L: Math.PI, R: 0 }[t.dir] || Math.PI / 2,
+          tileX: tile.x,
+          tileY: tile.y,
+          endNx: (layout.offsetX + tile.x * layout.cell) / W,
+          endNy: (layout.offsetY + tile.y * layout.cell) / H,
+          color: ghostColors[i]
+        };
+      });
+
+      const pelletsPreview = pm.createPellets();
+      const handoff = {
+        pacmanX: pmTile.x,
+        pacmanY: pmTile.y,
+        pacmanDir: pmDir,
+        ghosts: ghostPairs.map((g) => ({ x: g.tileX, y: g.tileY }))
+      };
+
+      const render = (ctx, width, height, progress, eased) => {
+        ctx.fillStyle = COLORS.bgMain;
+        ctx.fillRect(0, 0, width, height);
+
+        const fadeOut = Math.max(0, 1 - eased);
+        const curLayout = pm.getMazeLayout(width, height);
+
+        // 1. Fade/shrink Targ's 9x5 green buildings out as Pac-Man's green maze morphs in
+        if (fadeOut > 0.01) {
+          ctx.save();
+          ctx.globalAlpha = fadeOut;
+          const sc = 1 - eased * 0.25;
+          for (let br = 0; br < targ.BUILDING_ROWS; br++) {
+            for (let bc = 0; bc < targ.BUILDING_COLS; bc++) {
+              const rect = targ.getBuildingRect(bc, br);
+              const cx = (rect.x + rect.w / 2) * width;
+              const cy = (rect.y + rect.h / 2) * height;
+              const hw = (rect.w * width * sc) / 2;
+              const hh = (rect.h * height * sc) / 2;
+              drawPolygon(ctx, [[cx - hw, cy - hh], [cx + hw, cy - hh], [cx + hw, cy + hh], [cx - hw, cy + hh]], COLORS.tempestWeb, COLORS.strokeDark, 1);
+            }
+          }
+          ctx.restore();
+        }
+        drawPacmanMazePreview(ctx, width, height, pm, pelletsPreview, eased);
+
+        // 2. Morph the 3 remaining red Targs into the 3 Pac-Man ghosts!
+        const ghostR = curLayout.cell * 0.44;
+        const targSize = height * 0.068;
+        for (let i = 0; i < ghostPairs.length; i++) {
+          const gp = ghostPairs[i];
+          const endX = curLayout.offsetX + gp.tileX * curLayout.cell;
+          const endY = curLayout.offsetY + gp.tileY * curLayout.cell;
+          const gx = lerp(gp.startNx * width, endX, eased);
+          const gy = lerp(gp.startNy * height, endY, eased);
+
+          if (fadeOut > 0.01) {
+            ctx.save();
+            ctx.globalAlpha = fadeOut;
+            targ.drawTarg(ctx, gx, gy, targSize * (1 - eased * 0.2), gp.startAngle);
+            ctx.restore();
+          }
+          if (eased > 0.05) {
+            ctx.save();
+            ctx.globalAlpha = eased;
+            pm.drawGhostPolygon(ctx, gx, gy, ghostR * (0.7 + 0.3 * eased), gp.color, 'left', progress * 12, false, false, false);
+            ctx.restore();
+          }
+        }
+
+        // 3. Morph yellow Wummel into yellow Pac-Man keeping it as close as possible to its position!
+        const pEndX = curLayout.offsetX + pmTile.x * curLayout.cell;
+        const pEndY = curLayout.offsetY + pmTile.y * curLayout.cell;
+        const px = lerp(wStartNx * width, pEndX, eased);
+        const py = lerp(wStartNy * height, pEndY, eased);
+
+        if (fadeOut > 0.01) {
+          ctx.save();
+          ctx.globalAlpha = fadeOut;
+          targ.drawWummel(ctx, px, py, height * 0.062, wDirAngle, 'slow', progress * 14);
+          ctx.restore();
+        }
+        if (eased > 0.05) {
+          ctx.save();
+          ctx.globalAlpha = eased;
+          pm.drawPacmanPolygon(ctx, px, py, curLayout.cell * 0.44, pm.DIRS[pmDir].angle, 0.22 * Math.PI);
+          ctx.restore();
+        }
+      };
+
+      return { handoff, render };
+    }
+  };
+
+  // =========================================================================
+  // 12. Pac-Man -> Frogger (1.0s)
+  // - Morph Pac-Man board into Frogger map
+  // - Morph Pac-Man into Frogger frog keeping it as close as possible to its location
+  // - Morph Pac-Man ghosts into Frogger cars or logs
+  // =========================================================================
+  transitions['pacman->frogger'] = {
+    duration: DEFAULT_TRANSITION_DURATION_SEC,
+
+    prepare(fromEntry, toDef, size) {
+      const pm = slides.pacman;
+      const fr = slides.frogger;
+      const shared = window.ArcadeMashup.froggerShared;
+      const pmState = window.pacmanState || {
+        pellets: pm.createPellets(),
+        pacman: { x: 10.5, y: 11.5, dir: 'right', mouthPhase: 0.8 },
+        ghosts: pm.createGhosts()
+      };
+
+      const W = size.width;
+      const H = size.height;
+      const layout = pm.getMazeLayout(W, H);
+      const pelletsSnap = pmState.pellets.map((r) => r.slice());
+
+      const pStartNx = (layout.offsetX + pmState.pacman.x * layout.cell) / W;
+      const pStartNy = (layout.offsetY + pmState.pacman.y * layout.cell) / H;
+
+      // Pick closest safe Frogger row (3..8: median, road, or bottom grass; lowest dot row snaps right to row 8!)
+      let bestRow = 8;
+      let bestRowDist = Infinity;
+      for (let r = 3; r <= 8; r++) {
+        const d = Math.abs(fr.ROW_CENTERS[r] - pStartNy);
+        if (d < bestRowDist) {
+          bestRowDist = d;
+          bestRow = r;
+        }
+      }
+      const frogTargetX = clamp(pStartNx, 0.06, 0.94);
+      const frogTargetY = fr.ROW_CENTERS[bestRow];
+
+      const carsPreview = fr.createRoadCars();
+      const riverPreview = fr.createRiverItems();
+
+      // Morph the 3 Pac-Man ghosts into 2 Frogger cars and 1 Frogger river log
+      const ghostTargets = [
+        { kind: 'car', item: carsPreview[0] },
+        { kind: 'car', item: carsPreview[4] },
+        { kind: 'log', item: riverPreview[1] }
+      ];
+      const ghostMorphs = (pmState.ghosts || []).slice(0, 3).map((g, i) => {
+        const sx = (layout.offsetX + g.x * layout.cell) / W;
+        const sy = (layout.offsetY + g.y * layout.cell) / H;
+        const tgt = ghostTargets[i];
+        return {
+          startNx: sx,
+          startNy: sy,
+          color: g.color,
+          dir: g.dir,
+          kind: tgt.kind,
+          targetX: tgt.item.x,
+          targetY: fr.ROW_CENTERS[tgt.item.row],
+          targetW: tgt.item.w,
+          targetSpeed: tgt.item.speed,
+          targetColor: tgt.item.color || COLORS.joustBrown
+        };
+      });
+
+      const handoff = {
+        frogX: frogTargetX,
+        frogRow: bestRow,
+        cars: carsPreview,
+        riverItems: riverPreview
+      };
+
+      const render = (ctx, width, height, progress, eased) => {
+        ctx.fillStyle = COLORS.bgMain;
+        ctx.fillRect(0, 0, width, height);
+
+        const fadeOut = Math.max(0, 1 - eased);
+        const curLayout = pm.getMazeLayout(width, height);
+
+        // 1. Cross-morph Pac-Man maze -> Frogger map
+        drawPacmanMazePreview(ctx, width, height, pm, pelletsSnap, fadeOut);
+        drawFroggerMapPreview(ctx, width, height, fr, eased);
+
+        // Fade in Frogger river items & cars
+        if (eased > 0.05) {
+          ctx.save();
+          ctx.globalAlpha = eased;
+          const itemH = fr.LANE_H * height * 0.72;
+          for (let i = 0; i < riverPreview.length; i++) {
+            const it = riverPreview[i];
+            const rx = (it.x - it.w / 2) * width;
+            const ry = fr.ROW_CENTERS[it.row] * height - itemH / 2;
+            const rw = it.w * width;
+            drawPolygon(ctx, [[rx, ry], [rx + rw, ry], [rx + rw, ry + itemH], [rx, ry + itemH]], it.type === 'log' ? COLORS.joustBrown : COLORS.joustGreen, COLORS.strokeDark, 1);
+          }
+          for (let i = 0; i < carsPreview.length; i++) {
+            const c = carsPreview[i];
+            fr.drawCarPolygon(ctx, c.x * width, fr.ROW_CENTERS[c.row] * height, c.w * width, fr.LANE_H * height * 0.66, c.speed >= 0 ? 1 : -1, c.color);
+          }
+          ctx.restore();
+        }
+
+        // 2. Morph the 3 Pac-Man ghosts into Frogger cars / logs!
+        const ghostR = curLayout.cell * 0.44;
+        for (let i = 0; i < ghostMorphs.length; i++) {
+          const gm = ghostMorphs[i];
+          const gx = lerp(gm.startNx, gm.targetX, eased) * width;
+          const gy = lerp(gm.startNy, gm.targetY, eased) * height;
+          if (fadeOut > 0.01) {
+            ctx.save();
+            ctx.globalAlpha = fadeOut;
+            pm.drawGhostPolygon(ctx, gx, gy, ghostR, gm.color, gm.dir, progress * 12, false, false, false);
+            ctx.restore();
+          }
+          if (eased > 0.05) {
+            ctx.save();
+            ctx.globalAlpha = eased;
+            if (gm.kind === 'car') {
+              fr.drawCarPolygon(ctx, gx, gy, gm.targetW * width, fr.LANE_H * height * 0.66, gm.targetSpeed >= 0 ? 1 : -1, gm.targetColor);
+            } else {
+              const rw = gm.targetW * width;
+              const rh = fr.LANE_H * height * 0.72;
+              drawPolygon(ctx, [[gx - rw / 2, gy - rh / 2], [gx + rw / 2, gy - rh / 2], [gx + rw / 2, gy + rh / 2], [gx - rw / 2, gy + rh / 2]], COLORS.joustBrown, COLORS.strokeDark, 1);
+            }
+            ctx.restore();
+          }
+        }
+
+        // 3. Morph yellow Pac-Man into yellow Frogger frog keeping it as close as possible!
+        const fx = lerp(pStartNx, frogTargetX, eased) * width;
+        const fy = lerp(pStartNy, frogTargetY, eased) * height;
+        if (fadeOut > 0.01) {
+          ctx.save();
+          ctx.globalAlpha = fadeOut;
+          pm.drawPacmanPolygon(ctx, fx, fy, curLayout.cell * 0.44, pm.DIRS[pmState.pacman.dir].angle, 0.22 * Math.PI);
+          ctx.restore();
+        }
+        if (eased > 0.05) {
+          ctx.save();
+          ctx.globalAlpha = eased;
+          shared.drawFrog(ctx, fx, fy, fr.LANE_H * height * 0.78, COLORS.playerLime, 0, 0);
+          ctx.restore();
+        }
+      };
+
+      return { handoff, render };
+    }
+  };
+
+  // =========================================================================
+  // 13. Frogger -> Joust (1.0s)
+  // - Morph frog into player's Joust knight, keeping it as close as possible
+  // - Morph Frogger map into the Joust board
+  // =========================================================================
+  transitions['frogger->joust'] = {
+    duration: DEFAULT_TRANSITION_DURATION_SEC,
+
+    prepare() {
+      const fr = slides.frogger;
+      const js = slides.joust;
+      const shared = window.ArcadeMashup.froggerShared;
+      const frState = window.froggerState || {
+        frog: { row: 0, x: 0.478, angle: 0 },
+        occupied: [false, false, true, false, false],
+        cars: fr.createRoadCars(),
+        riverItems: fr.createRiverItems()
+      };
+
+      // Frog position (if center lily pad filled, frog sits right at center lily pad!)
+      const frogStartX = frState.occupied && frState.occupied[2] ? shared.LILY_BAYS[2] : frState.frog.x;
+      const frogStartY = frState.occupied && frState.occupied[2] ? fr.ROW_CENTERS[0] : fr.ROW_CENTERS[frState.frog.row];
+      const targetPlayerX = clamp(frogStartX, 0.08, 0.92);
+      const targetPlayerY = clamp(frogStartY, 0.14, 0.72);
+
+      const carsSnap = (frState.cars || []).map((c) => ({ ...c }));
+      const riverSnap = (frState.riverItems || []).map((r) => ({ ...r }));
+
+      const handoff = {
+        playerX: targetPlayerX,
+        playerY: targetPlayerY
+      };
+
+      const render = (ctx, width, height, progress, eased) => {
+        ctx.fillStyle = COLORS.bgMain;
+        ctx.fillRect(0, 0, width, height);
+
+        const fadeOut = Math.max(0, 1 - eased);
+
+        // 1. Fade out Frogger map, cars, and river logs/turtles
+        drawFroggerMapPreview(ctx, width, height, fr, fadeOut);
+        if (fadeOut > 0.01) {
+          ctx.save();
+          ctx.globalAlpha = fadeOut;
+          for (let i = 0; i < carsSnap.length; i++) {
+            const c = carsSnap[i];
+            fr.drawCarPolygon(ctx, c.x * width, fr.ROW_CENTERS[c.row] * height, c.w * width, fr.LANE_H * height * 0.66, c.speed >= 0 ? 1 : -1, c.color);
+          }
+          const itemH = fr.LANE_H * height * 0.72;
+          for (let i = 0; i < riverSnap.length; i++) {
+            const it = riverSnap[i];
+            const rx = (it.x - it.w / 2) * width;
+            const ry = fr.ROW_CENTERS[it.row] * height - itemH / 2;
+            drawPolygon(ctx, [[rx, ry], [rx + it.w * width, ry], [rx + it.w * width, ry + itemH], [rx, ry + itemH]], it.type === 'log' ? COLORS.joustBrown : COLORS.joustGreen, COLORS.strokeDark, 1);
+          }
+          ctx.restore();
+        }
+
+        // 2. Morph/fade in Joust platforms, lava floor, and initial 2 buzzard enemies
+        if (eased > 0.01) {
+          ctx.save();
+          ctx.globalAlpha = eased;
+          // Lava floor
+          const ly = js.LAVA_Y * height;
+          ctx.fillStyle = COLORS.redBase;
+          ctx.fillRect(0, ly, width, height - ly);
+
+          // 7 green trapezoid platforms
+          for (let i = 0; i < js.PLATFORMS.length; i++) {
+            js.drawPlatform(ctx, js.PLATFORMS[i], width, height);
+          }
+
+          // Fade in initial 2 enemy buzzard knights
+          const riderSize = height * 0.085;
+          js.drawRider(ctx, 0.18 * width, 0.37 * height, riderSize, 1, false, Math.sin(progress * 10) * 0.5 + 0.5, 0, false);
+          js.drawRider(ctx, 0.75 * width, 0.19 * height, riderSize, 1, false, Math.cos(progress * 10) * 0.5 + 0.5, 0, false);
+          ctx.restore();
+        }
+
+        // 3. Morph yellow frog into yellow Joust knight keeping it as close as possible!
+        const px = lerp(frogStartX, targetPlayerX, eased) * width;
+        const py = lerp(frogStartY, targetPlayerY, eased) * height;
+
+        if (fadeOut > 0.01) {
+          ctx.save();
+          ctx.globalAlpha = fadeOut;
+          shared.drawFrog(ctx, px, py, fr.LANE_H * height * 0.78, COLORS.playerLime, 0, 0);
+          ctx.restore();
+        }
+        if (eased > 0.05) {
+          ctx.save();
+          ctx.globalAlpha = eased;
+          js.drawRider(ctx, px, py, height * 0.085, 1, true, Math.sin(progress * 12) * 0.5 + 0.5, 0, false);
+          ctx.restore();
+        }
+      };
+
+      return { handoff, render };
+    }
+  };
+
+  // =========================================================================
+  // 14. Joust -> Robotron: 2048 (1.0s)
+  // - Morph player's Joust knight into Robotron character at same position
+  // - Fade out Joust board and morph remaining enemy knights into Robotron enemies
+  // =========================================================================
+  transitions['joust->robotron'] = {
+    duration: DEFAULT_TRANSITION_DURATION_SEC,
+
+    prepare() {
+      const js = slides.joust;
+      const rob = slides.robotron;
+      const robShared = window.ArcadeMashup.robotronShared;
+      const jState = window.joustState || {
+        player: { x: 0.5, y: 0.48, facing: 1 },
+        enemies: []
+      };
+
+      const pStartX = jState.player.x;
+      const pStartY = jState.player.y;
+      const targetPlayerX = clamp(pStartX, 0.06, 0.94);
+      const targetPlayerY = clamp(pStartY, 0.16, 0.90);
+
+      // Morph remaining Joust enemy knights directly into Robotron Grunts (ensuring safe distance from player)
+      const enemiesSnap = (jState.enemies || []).map((e) => ({ ...e }));
+      const morphedGrunts = enemiesSnap.map((e) => {
+        let gx = clamp(e.x, 0.06, 0.94);
+        let gy = clamp(e.y, 0.16, 0.90);
+        if (Math.hypot(gx - targetPlayerX, gy - targetPlayerY) < 0.18) {
+          gx = (targetPlayerX + 0.35) % 0.88 + 0.06;
+        }
+        return {
+          startX: e.x,
+          startY: e.y,
+          facing: e.facing || 1,
+          x: gx,
+          y: gy,
+          speed: 0.075 + Math.random() * 0.03,
+          stepPhase: Math.random() * 6
+        };
+      });
+
+      const handoff = {
+        playerX: targetPlayerX,
+        playerY: targetPlayerY,
+        grunts: morphedGrunts.map((g) => ({ x: g.x, y: g.y, speed: g.speed, stepPhase: g.stepPhase }))
+      };
+
+      const render = (ctx, width, height, progress, eased) => {
+        ctx.fillStyle = COLORS.bgMain;
+        ctx.fillRect(0, 0, width, height);
+
+        const fadeOut = Math.max(0, 1 - eased);
+
+        // 1. Fade out Joust platforms & lava floor
+        if (fadeOut > 0.01) {
+          ctx.save();
+          ctx.globalAlpha = fadeOut;
+          const ly = js.LAVA_Y * height;
+          ctx.fillStyle = COLORS.redBase;
+          ctx.fillRect(0, ly, width, height - ly);
+          for (let i = 0; i < js.PLATFORMS.length; i++) {
+            js.drawPlatform(ctx, js.PLATFORMS[i], width, height);
+          }
+          ctx.restore();
+        }
+
+        // 2. Fade in Robotron banner
+        if (eased > 0.05) {
+          ctx.save();
+          ctx.globalAlpha = eased;
+          robShared.drawRobotronBanner(ctx, width, height);
+          ctx.restore();
+        }
+
+        // 3. Morph remaining Joust enemy knights into Robotron red Grunts!
+        const riderSize = height * 0.085;
+        const gruntH = height * 0.115;
+        for (let i = 0; i < morphedGrunts.length; i++) {
+          const g = morphedGrunts[i];
+          const gx = lerp(g.startX, g.x, eased) * width;
+          const gy = lerp(g.startY, g.y, eased) * height;
+          if (fadeOut > 0.01) {
+            ctx.save();
+            ctx.globalAlpha = fadeOut;
+            js.drawRider(ctx, gx, gy, riderSize, g.facing, false, Math.sin(progress * 12) * 0.5 + 0.5, 0, false);
+            ctx.restore();
+          }
+          if (eased > 0.05) {
+            ctx.save();
+            ctx.globalAlpha = eased;
+            rob.drawGrunt(ctx, gx, gy, gruntH, progress * 10);
+            ctx.restore();
+          }
+        }
+
+        // 4. Morph player's yellow Joust knight into yellow Robotron human keeping position!
+        const px = lerp(pStartX, targetPlayerX, eased) * width;
+        const py = lerp(pStartY, targetPlayerY, eased) * height;
+        if (fadeOut > 0.01) {
+          ctx.save();
+          ctx.globalAlpha = fadeOut;
+          js.drawRider(ctx, px, py, riderSize, jState.player.facing || 1, true, Math.sin(progress * 12) * 0.5 + 0.5, 0, false);
+          ctx.restore();
+        }
+        if (eased > 0.05) {
+          ctx.save();
+          ctx.globalAlpha = eased;
+          robShared.drawRobotronHero(ctx, px, py, height * 0.105, progress * 12, jState.player.facing || 1);
+          ctx.restore();
+        }
+      };
+
+      return { handoff, render };
     }
   };
 })();

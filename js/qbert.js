@@ -6,6 +6,7 @@
     DEFAULT_SLIDE_DURATION_SEC,
     DEFAULT_TRANSITION_DURATION_SEC,
     justPressed,
+    codeJustPressed,
     sound,
     createHiDPICanvas,
     drawPolygon
@@ -429,11 +430,11 @@
             }
           }
         } else {
-          // Read 4-way isometric hop input (standard Q*bert keyboard mapping)
-          if (justPressed.ArrowUp) startQbertHop(-1, 0);        // Up-Right
-          else if (justPressed.ArrowLeft) startQbertHop(-1, -1); // Up-Left
-          else if (justPressed.ArrowDown) startQbertHop(1, 0);   // Down-Left
-          else if (justPressed.ArrowRight) startQbertHop(1, 1);  // Down-Right
+          // Read 4-way isometric hop input (Arrow keys or ASWD)
+          if (justPressed.ArrowUp || codeJustPressed.KeyW) startQbertHop(-1, 0);          // Up-Right
+          else if (justPressed.ArrowLeft || codeJustPressed.KeyA) startQbertHop(-1, -1);  // Up-Left
+          else if (justPressed.ArrowDown || codeJustPressed.KeyS) startQbertHop(1, 0);    // Down-Left
+          else if (justPressed.ArrowRight || codeJustPressed.KeyD) startQbertHop(1, 1);   // Down-Right
         }
 
         // Update Coily snake enemy
@@ -647,6 +648,85 @@
           }
           drawQbertPolygon(ctx, qx, qy, m.tileW, q.facing, qArc, q.swearTimer);
         }
+
+        // Small isometric arrow-key direction diagram in upper-left corner
+        const boxW = Math.max(128, Math.min(180, width * 0.145));
+        const boxH = Math.max(106, Math.min(148, height * 0.205));
+        const bx = width * 0.022;
+        const by = height * 0.028;
+        const dcx = bx + boxW * 0.5;
+        const dcy = by + boxH * 0.52;
+
+        ctx.save();
+        ctx.fillStyle = 'rgba(12, 52, 61, 0.85)';
+        ctx.strokeStyle = COLORS.accentTeal;
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(bx, by, boxW, boxH);
+        ctx.strokeRect(bx, by, boxW, boxH);
+
+        // Mini isometric cube top diamond in center
+        const drx = boxW * 0.13;
+        const dry = boxH * 0.10;
+        drawPolygon(
+          ctx,
+          [[dcx, dcy - dry], [dcx + drx, dcy], [dcx, dcy + dry], [dcx - drx, dcy]],
+          COLORS.blue3,
+          COLORS.strokeDark,
+          1
+        );
+
+        // 4 diagonal arrows + arrow-key labels matching exact Q*bert movement mapping
+        const dirs = [
+          { dx: -1, dy: -0.68, label: '←' }, // ArrowLeft -> Up-Left
+          { dx: 1, dy: -0.68, label: '↑' },  // ArrowUp -> Up-Right
+          { dx: -1, dy: 0.68, label: '↓' },  // ArrowDown -> Down-Left
+          { dx: 1, dy: 0.68, label: '→' }    // ArrowRight -> Down-Right
+        ];
+        const reachX = boxW * 0.25;
+        const reachY = boxH * 0.24;
+        const fontSize = Math.round(Math.max(13, boxH * 0.14));
+        ctx.font = `700 ${fontSize}px 'Roboto Mono', monospace`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        for (let i = 0; i < dirs.length; i++) {
+          const item = dirs[i];
+          const x0 = dcx + item.dx * drx * 0.85;
+          const y0 = dcy + item.dy * dry * 0.85;
+          const x1 = dcx + item.dx * reachX;
+          const y1 = dcy + item.dy * reachY;
+
+          ctx.strokeStyle = COLORS.playerLime;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(x0, y0);
+          ctx.lineTo(x1, y1);
+          ctx.stroke();
+
+          // Arrowhead
+          const ang = Math.atan2(y1 - y0, x1 - x0);
+          const head = Math.max(5, boxH * 0.055);
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x1 - Math.cos(ang - 0.55) * head, y1 - Math.sin(ang - 0.55) * head);
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x1 - Math.cos(ang + 0.55) * head, y1 - Math.sin(ang + 0.55) * head);
+          ctx.stroke();
+
+          // Keycap badge & label
+          const lx = dcx + item.dx * (boxW * 0.36);
+          const ly = dcy + item.dy * (boxH * 0.37);
+          const kw = fontSize * 1.45;
+          const kh = fontSize * 1.35;
+          ctx.fillStyle = COLORS.bgMain;
+          ctx.strokeStyle = COLORS.cream;
+          ctx.lineWidth = 1.2;
+          ctx.fillRect(lx - kw / 2, ly - kh / 2, kw, kh);
+          ctx.strokeRect(lx - kw / 2, ly - kh / 2, kw, kh);
+          ctx.fillStyle = COLORS.white;
+          ctx.fillText(item.label, lx, ly + 0.5);
+        }
+        ctx.restore();
       }
 
       return {

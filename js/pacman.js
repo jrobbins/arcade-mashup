@@ -6,6 +6,7 @@
     DEFAULT_SLIDE_DURATION_SEC,
     DEFAULT_TRANSITION_DURATION_SEC,
     keys,
+    codeDown,
     sound,
     createHiDPICanvas,
     drawPolygon
@@ -114,6 +115,53 @@
     };
   }
 
+  const LOWEST_DOT_ROW = ROWS - 2; // Row 11: '#...................#' (19 dots)
+
+  function countLowestRowDots(pellets) {
+    let count = 0;
+    const row = pellets[LOWEST_DOT_ROW];
+    if (!row) return 0;
+    for (let c = 0; c < COLS; c++) {
+      if (row[c] > 0) count++;
+    }
+    return count;
+  }
+
+  function getMazeLayout(width, height) {
+    const cell = Math.floor(Math.min((width * 0.96) / COLS, (height * 0.96) / ROWS));
+    const mazeW = cell * COLS;
+    const mazeH = cell * ROWS;
+    const offsetX = Math.floor((width - mazeW) / 2);
+    const offsetY = Math.floor((height - mazeH) / 2);
+    return { cell, mazeW, mazeH, offsetX, offsetY };
+  }
+
+  function findNearestCorridorTile(nx, ny, width, height, minDistFrom = null) {
+    const { cell, offsetX, offsetY } = getMazeLayout(width, height);
+    const px = nx * width;
+    const py = ny * height;
+    let bestC = 10;
+    let bestR = 9;
+    let bestDist = Infinity;
+    for (let r = 1; r < ROWS - 1; r++) {
+      for (let c = 1; c < COLS - 1; c++) {
+        if (isWall(c, r, false) || isInsideHouse(c, r)) continue;
+        if (minDistFrom && Math.hypot(c + 0.5 - minDistFrom.x, r + 0.5 - minDistFrom.y) < minDistFrom.minDist) {
+          continue;
+        }
+        const tx = offsetX + (c + 0.5) * cell;
+        const ty = offsetY + (r + 0.5) * cell;
+        const d = Math.hypot(tx - px, ty - py);
+        if (d < bestDist) {
+          bestDist = d;
+          bestC = c;
+          bestR = r;
+        }
+      }
+    }
+    return { x: bestC + 0.5, y: bestR + 0.5 };
+  }
+
   function isWall(c, r, allowGate = false) {
     if (r < 0 || r >= ROWS) return true;
     const wc = ((c % COLS) + COLS) % COLS;
@@ -206,23 +254,61 @@
     transition: 'slide-from-right',
     transitionDuration: DEFAULT_TRANSITION_DURATION_SEC,
     stateVarName: 'pacmanState',
+    MAZE_TEMPLATE,
+    ROWS,
+    COLS,
+    DIRS,
+    LOWEST_DOT_ROW,
+    getMazeLayout,
+    findNearestCorridorTile,
+    drawPacmanPolygon,
+    drawGhostPolygon,
+    createPellets,
+    createGhosts,
 
-    mount(mainEl) {
+    mount(mainEl, handoff) {
       if (!window.pacmanState) {
         window.pacmanState = createInitialPacmanState();
       }
       const state = window.pacmanState;
+
+      if (handoff || countLowestRowDots(state.pellets) === 0) {
+        const fresh = createInitialPacmanState();
+        if (handoff) {
+          if (typeof handoff.pacmanX === 'number' && typeof handoff.pacmanY === 'number') {
+            fresh.pacman.x = handoff.pacmanX;
+            fresh.pacman.y = handoff.pacmanY;
+          }
+          if (handoff.pacmanDir && DIRS[handoff.pacmanDir]) {
+            fresh.pacman.dir = handoff.pacmanDir;
+            fresh.pacman.nextDir = handoff.pacmanDir;
+          }
+          fresh.pacman.invulnTimer = 1.0;
+          if (Array.isArray(handoff.ghosts) && handoff.ghosts.length === 3) {
+            for (let i = 0; i < 3; i++) {
+              fresh.ghosts[i].x = handoff.ghosts[i].x;
+              fresh.ghosts[i].y = handoff.ghosts[i].y;
+              fresh.ghosts[i].mode = 'roam';
+              fresh.ghosts[i].needsTurn = true;
+              fresh.ghosts[i].releaseTimer = 0;
+            }
+          }
+        }
+        Object.assign(state, fresh);
+      }
+
+      const initialLowestDots = Math.max(1, countLowestRowDots(state.pellets));
       const surface = createHiDPICanvas(mainEl);
 
       function updatePacman(dt) {
         const p = state.pacman;
         p.invulnTimer = Math.max(0, p.invulnTimer - dt);
 
-        // Read directional input
-        if (keys.ArrowLeft) p.nextDir = 'left';
-        else if (keys.ArrowRight) p.nextDir = 'right';
-        else if (keys.ArrowUp) p.nextDir = 'up';
-        else if (keys.ArrowDown) p.nextDir = 'down';
+        // Read directional input (Arrow keys or ASWD)
+        if (keys.ArrowLeft || codeDown.KeyA) p.nextDir = 'left';
+        else if (keys.ArrowRight || codeDown.KeyD) p.nextDir = 'right';
+        else if (keys.ArrowUp || codeDown.KeyW) p.nextDir = 'up';
+        else if (keys.ArrowDown || codeDown.KeyS) p.nextDir = 'down';
 
         // Allow immediate 180-degree reversal
         if (p.nextDir === OPPOSITE[p.dir]) {
@@ -678,6 +764,14 @@
 
       return {
         update,
+        getProgress() {
+          const rem = countLowestRowDots(state.pellets);
+          const completed = rem === 0;
+          return {
+            progress: completed ? 1 : Math.max(0, Math.min(1, (initialLowestDots - rem) / initialLowestDots)),
+            completed
+          };
+        },
         render,
         unmount() {
           surface.destroy();

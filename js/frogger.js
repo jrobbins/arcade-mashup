@@ -265,12 +265,42 @@
     transition: 'slide-from-right',
     transitionDuration: DEFAULT_TRANSITION_DURATION_SEC,
     stateVarName: 'froggerState',
+    ROW_CENTERS,
+    LANE_H,
+    createRiverItems,
+    createRoadCars,
+    drawCarPolygon: drawCarArrow,
 
-    mount(mainEl) {
+    mount(mainEl, handoff) {
       if (!window.froggerState) {
         window.froggerState = createInitialState();
       }
       const state = window.froggerState;
+
+      if (handoff || state.occupied[2]) {
+        const fresh = createInitialState();
+        if (handoff) {
+          if (typeof handoff.frogX === 'number' && typeof handoff.frogRow === 'number') {
+            const r = Math.max(3, Math.min(8, Math.round(handoff.frogRow)));
+            const fx = Math.max(0.06, Math.min(0.94, handoff.frogX));
+            fresh.frog.row = r;
+            fresh.frog.x = fx;
+            fresh.frog.fromRow = r;
+            fresh.frog.fromX = fx;
+            fresh.frog.toRow = r;
+            fresh.frog.toX = fx;
+            fresh.frog.hopT = 1;
+          }
+          if (Array.isArray(handoff.cars) && handoff.cars.length > 0) {
+            fresh.cars = handoff.cars;
+          }
+          if (Array.isArray(handoff.riverItems) && handoff.riverItems.length > 0) {
+            fresh.riverItems = handoff.riverItems;
+          }
+        }
+        Object.assign(state, fresh);
+      }
+
       const surface = createHiDPICanvas(mainEl);
 
       function spawnBurst(x, y, color, count = 8) {
@@ -306,10 +336,7 @@
 
       function update(dt) {
         if (state.winFlashTimer > 0) {
-          state.winFlashTimer -= dt;
-          if (state.winFlashTimer <= 0) {
-            state.occupied = [false, false, false, false, false];
-          }
+          state.winFlashTimer = Math.max(0, state.winFlashTimer - dt);
           return;
         }
 
@@ -352,11 +379,13 @@
                 state.occupied[landedBay] = true;
                 spawnBurst(LILY_BAYS[landedBay], ROW_CENTERS[0], COLORS.playerLime, 7);
                 sound.beep(760, 0.12, 'triangle', 0.055);
-                if (state.occupied.every(Boolean)) {
-                  state.winFlashTimer = 0.65;
+                if (landedBay === 2) {
+                  // Center lily pad reached -> completion criteria satisfied!
+                  state.winFlashTimer = 0.25;
                   sound.beep(920, 0.18, 'triangle', 0.06);
+                } else {
+                  resetFrog(null);
                 }
-                resetFrog(null);
               } else {
                 // Missed lily pad / hit dark bank -> seamless respawn
                 resetFrog(COLORS.blue2);
@@ -540,6 +569,13 @@
 
       return {
         update,
+        getProgress() {
+          if (state.occupied[2]) {
+            return { progress: 1, completed: state.winFlashTimer <= 0 };
+          }
+          const prog = Math.max(0, Math.min(0.90, ((8 - state.frog.row) / 8) * 0.90));
+          return { progress: prog, completed: false };
+        },
         render,
         unmount() {
           surface.destroy();

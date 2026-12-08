@@ -18,6 +18,7 @@
   const ROAD_COLS = 10; // 0..9
   const ROAD_ROWS = 6;  // 0..5
   const TOTAL_TARGS = 10;
+  const TARGET_REMAINING_TARGS = 3;
   const MAX_BULLETS = 3;
 
   const SLOW_SPEED = 1.65; // road intersections per second
@@ -142,6 +143,7 @@
         lastNodeCol: col,
         lastNodeRow: 0,
         spreadTimer: 3.4 + (i % 3) * 0.35,
+        speedFactor: 0.90 + (i % 5) * 0.05, // subtle per-Targ speed spread prevents persistent overlap
         alive: true
       });
     }
@@ -151,12 +153,12 @@
   function createInitialTargState() {
     return {
       wummel: {
-        col: 4,
+        col: 5,
         row: ROAD_ROWS - 1,
-        dir: 'R',
+        dir: 'L',
         speedMode: 'slow',
         pendingTurn: null,
-        lastNodeCol: 4,
+        lastNodeCol: 5,
         lastNodeRow: ROAD_ROWS - 1,
         wheelPhase: 0,
         invulnTimer: 0.6
@@ -193,7 +195,7 @@
       }
       const state = window.targState;
       const aliveCount = state.targs.filter((t) => t.alive).length;
-      if ((handoff && handoff.freshRound) || aliveCount === 0) {
+      if ((handoff && handoff.freshRound) || aliveCount <= TARGET_REMAINING_TARGS) {
         Object.assign(state, createInitialTargState());
       }
 
@@ -224,12 +226,12 @@
         const remainingCount = state.targs.filter((t) => t.alive).length;
         state.targs = createCenteredTopTargs(remainingCount);
         state.wummel = {
-          col: 4,
+          col: 5,
           row: ROAD_ROWS - 1,
-          dir: 'R',
+          dir: 'L',
           speedMode: 'slow',
           pendingTurn: null,
-          lastNodeCol: 4,
+          lastNodeCol: 5,
           lastNodeRow: ROAD_ROWS - 1,
           wheelPhase: 0,
           invulnTimer: 0.9
@@ -330,7 +332,7 @@
           return bestDir;
         }
 
-        // Phase 2: seek the Wummel
+        // Phase 2: seek the Wummel while avoiding overlapping other Targs along the same street
         const w = state.wummel;
         let bestDir = options[0];
         let bestScore = Infinity;
@@ -339,7 +341,18 @@
           const d = DIRS[dk];
           const nc = ic + d.dx;
           const nr = ir + d.dy;
-          const dist = Math.hypot(nc - w.col, nr - w.row) + Math.random() * 0.35;
+          let crowdPenalty = 0;
+          for (let j = 0; j < state.targs.length; j++) {
+            if (j === idx || !state.targs[j].alive) continue;
+            const other = state.targs[j];
+            const distToNext = Math.hypot(nc - other.col, nr - other.row);
+            if (distToNext < 0.85) {
+              crowdPenalty += other.dir === dk ? 2.6 : 1.1;
+            } else if (Math.hypot(ic - other.col, ir - other.row) < 0.5 && other.dir === dk) {
+              crowdPenalty += 3.0;
+            }
+          }
+          const dist = Math.hypot(nc - w.col, nr - w.row) + crowdPenalty + Math.random() * 0.35;
           if (dist < bestScore) {
             bestScore = dist;
             bestDir = dk;
@@ -508,8 +521,9 @@
           const td = DIRS[t.dir];
           const pCol = t.col;
           const pRow = t.row;
-          t.col += td.dx * targSpeed * dt;
-          t.row += td.dy * targSpeed * dt;
+          const mySpeed = Math.min(SLOW_SPEED * 0.94, targSpeed * (t.speedFactor || 1));
+          t.col += td.dx * mySpeed * dt;
+          t.row += td.dy * mySpeed * dt;
 
           let reachedNode = false;
           let nc = Math.round(t.col);
@@ -634,9 +648,11 @@
         update,
         getProgress() {
           const alive = state.targs.filter((t) => t.alive).length;
+          const completed = alive <= TARGET_REMAINING_TARGS;
+          const needed = TOTAL_TARGS - TARGET_REMAINING_TARGS;
           return {
-            progress: Math.min(1, (TOTAL_TARGS - alive) / TOTAL_TARGS),
-            completed: alive === 0
+            progress: completed ? 1 : Math.max(0, Math.min(1, (TOTAL_TARGS - alive) / needed)),
+            completed
           };
         },
         render,
