@@ -7,6 +7,7 @@
     DEFAULT_TRANSITION_DURATION_SEC,
     keys,
     justPressed,
+    codeDown,
     sound,
     createHiDPICanvas,
     drawPolygon
@@ -14,6 +15,8 @@
 
   const INVADER_ROWS = 4;
   const INVADER_COLS = 10;
+  const TARGET_INVADERS_ELIMINATED = 20;
+  const MAX_PLAYER_SHOTS = 2;
   const BUNKER_COLS = 12;
   const BUNKER_ROWS = 8;
 
@@ -80,8 +83,11 @@
       playerH: 0.092,
       playerRecoil: 0,
       playerInvulnTimer: 0,
-      playerShot: null, // { x, y, vy }
+      playerFireCooldown: 0,
+      playerShots: [], // up to 2 active bolts: [{ x, y, vy }]
       invaders: createInvaderFormation(),
+      initialInvaderCount: INVADER_ROWS * INVADER_COLS,
+      visitInvadersEliminated: 0,
       invaderDir: -1, // starts on right side matching Slide 4, marches left first
       stepTimer: 0,
       animFrame: 0,
@@ -184,12 +190,63 @@
     transition: 'slide-from-right',
     transitionDuration: DEFAULT_TRANSITION_DURATION_SEC,
     stateVarName: 'spaceInvadersState',
+    INVADER_ROWS,
+    INVADER_COLS,
+    BUNKER_ROWS,
+    BUNKER_COLS,
+    createInvaderFormation,
+    createBunkers,
+    getInvaderPolygon,
+    getPlayerCannonPolygon,
 
-    mount(mainEl) {
+    mount(mainEl, handoff) {
       if (!window.spaceInvadersState) {
         window.spaceInvadersState = createInitialSpaceInvadersState();
       }
       const state = window.spaceInvadersState;
+      state.visitInvadersEliminated = 0;
+
+      if (handoff) {
+        if (typeof handoff.playerX === 'number') {
+          state.playerX = Math.max(0.02, Math.min(1 - state.playerW - 0.02, handoff.playerX));
+        }
+        state.invaders = createInvaderFormation();
+        if (Array.isArray(handoff.aliveMatrix)) {
+          for (let i = 0; i < state.invaders.length; i++) {
+            const inv = state.invaders[i];
+            const idx = inv.row * INVADER_COLS + inv.col;
+            if (idx < handoff.aliveMatrix.length) {
+              inv.alive = Boolean(handoff.aliveMatrix[idx]);
+            }
+          }
+        }
+        // Fallback safety: if somehow all invaders were already removed, keep formation alive
+        if (state.invaders.every((inv) => !inv.alive)) {
+          state.invaders = createInvaderFormation();
+        }
+        state.initialInvaderCount = state.invaders.filter((inv) => inv.alive).length;
+        state.invaderDir = -1;
+        state.stepTimer = 0;
+        state.animFrame = 0;
+        state.playerShots = [];
+        state.playerFireCooldown = 0;
+        state.alienShots = [];
+        state.bunkers = createBunkers();
+        state.saucer = null;
+        state.bursts = [];
+      } else {
+        const aliveNow = state.invaders.filter((inv) => inv.alive).length;
+        if (aliveNow === 0) {
+          state.invaders = createInvaderFormation();
+          state.initialInvaderCount = INVADER_ROWS * INVADER_COLS;
+          state.invaderDir = -1;
+          state.alienShots = [];
+          state.bunkers = createBunkers();
+        } else if (!state.initialInvaderCount) {
+          state.initialInvaderCount = aliveNow;
+        }
+      }
+
       const surface = createHiDPICanvas(mainEl);
 
       function spawnBurst(cx, cy, color, count = 6) {
@@ -264,6 +321,8 @@
       function update(dt) {
         state.playerRecoil = Math.max(0, state.playerRecoil - dt * 6);
         state.playerInvulnTimer = Math.max(0, state.playerInvulnTimer - dt);
+        state.playerFireCooldown = Math.max(0, (state.playerFireCooldown || 0) - dt);
+        if (!Array.isArray(state.playerShots)) state.playerShots = [];
 
         // Update bursts
         for (let i = state.bursts.length - 1; i >= 0; i--) {
@@ -277,43 +336,45 @@
           }
         }
 
-        // Player movement
+        // Player movement (Arrow keys or A/D)
         const playerSpeed = 0.52;
-        if (keys.ArrowLeft) state.playerX -= playerSpeed * dt;
-        if (keys.ArrowRight) state.playerX += playerSpeed * dt;
+        if (keys.ArrowLeft || codeDown.KeyA) state.playerX -= playerSpeed * dt;
+        if (keys.ArrowRight || codeDown.KeyD) state.playerX += playerSpeed * dt;
         state.playerX = Math.max(0.02, Math.min(1 - state.playerW - 0.02, state.playerX));
 
-        // Player firing (Spacebar, classic 1 active bolt at a time)
-        if ((justPressed.Space || keys.Space) && !state.playerShot) {
-          state.playerShot = {
+        // Player firing (Spacebar, up to 2 bullets in flight at a time)
+        if ((justPressed.Space || keys.Space) && state.playerFireCooldown <= 0 && state.playerShots.length < MAX_PLAYER_SHOTS) {
+          state.playerShots.push({
             x: state.playerX + state.playerW / 2,
             y: state.playerY - 0.015,
             vy: -1.15
-          };
+          });
+          state.playerFireCooldown = 0.16;
           state.playerRecoil = 1;
           sound.beep(720, 0.06, 'square', 0.045);
         }
 
-        // Update player shot
-        if (state.playerShot) {
-          state.playerShot.y += state.playerShot.vy * dt;
+        // Update player shots (up to 2 active)
+        for (let si = state.playerShots.length - 1; si >= 0; si--) {
+          const shot = state.playerShots[si];
+          shot.y += shot.vy * dt;
 
-          if (state.playerShot.y < 0) {
-            state.playerShot = null;
-          } else if (damageBunkerAt(state.playerShot.x, state.playerShot.y, 1)) {
-            spawnBurst(state.playerShot.x, state.playerShot.y, COLORS.lightGrey, 4);
-            state.playerShot = null;
+          if (shot.y < 0) {
+            state.playerShots.splice(si, 1);
+          } else if (damageBunkerAt(shot.x, shot.y, 1)) {
+            spawnBurst(shot.x, shot.y, COLORS.lightGrey, 4);
+            state.playerShots.splice(si, 1);
             sound.beep(260, 0.04, 'square', 0.03);
           } else if (
             state.saucer &&
-            state.playerShot.x >= state.saucer.x &&
-            state.playerShot.x <= state.saucer.x + state.saucer.w &&
-            state.playerShot.y >= state.saucer.y &&
-            state.playerShot.y <= state.saucer.y + state.saucer.h
+            shot.x >= state.saucer.x &&
+            shot.x <= state.saucer.x + state.saucer.w &&
+            shot.y >= state.saucer.y &&
+            shot.y <= state.saucer.y + state.saucer.h
           ) {
             spawnBurst(state.saucer.x + state.saucer.w / 2, state.saucer.y + state.saucer.h / 2, COLORS.blue3, 8);
             state.saucer = null;
-            state.playerShot = null;
+            state.playerShots.splice(si, 1);
             sound.beep(880, 0.14, 'triangle', 0.055);
           } else {
             // Check invader hit
@@ -321,14 +382,15 @@
               const inv = state.invaders[i];
               if (!inv.alive) continue;
               if (
-                state.playerShot.x >= inv.x &&
-                state.playerShot.x <= inv.x + inv.w &&
-                state.playerShot.y >= inv.y &&
-                state.playerShot.y <= inv.y + inv.h
+                shot.x >= inv.x &&
+                shot.x <= inv.x + inv.w &&
+                shot.y >= inv.y &&
+                shot.y <= inv.y + inv.h
               ) {
                 inv.alive = false;
+                state.visitInvadersEliminated = (state.visitInvadersEliminated || 0) + 1;
                 spawnBurst(inv.x + inv.w / 2, inv.y + inv.h / 2, inv.color, 6);
-                state.playerShot = null;
+                state.playerShots.splice(si, 1);
                 sound.beep(520 - inv.row * 60, 0.07, 'square', 0.05);
                 break;
               }
@@ -359,14 +421,9 @@
           }
         }
 
-        // Count living invaders
+        // Count living invaders (Completion criteria: eliminate all invaders, do NOT start a new round)
         const living = state.invaders.filter((inv) => inv.alive);
         if (living.length === 0) {
-          // Spawn a fresh wave seamlessly
-          state.invaders = createInvaderFormation();
-          state.invaderDir = -1;
-          state.alienShots = [];
-          sound.beep(660, 0.14, 'triangle', 0.05);
           return;
         }
 
@@ -540,10 +597,11 @@
           }
         }
 
-        // Player laser bolt (#EEFF41 matching Slide 4)
-        if (state.playerShot) {
-          const lx = state.playerShot.x * width;
-          const ly = state.playerShot.y * height;
+        // Player laser bolts (#EEFF41 matching Slide 4, up to 2 in flight)
+        const shots = state.playerShots || [];
+        for (let si = 0; si < shots.length; si++) {
+          const lx = shots[si].x * width;
+          const ly = shots[si].y * height;
           const lw = Math.max(3, width * 0.003);
           const lh = height * 0.052;
           drawPolygon(
@@ -623,6 +681,16 @@
 
       return {
         update,
+        getProgress() {
+          const alive = state.invaders.filter((inv) => inv.alive).length;
+          const eliminated = state.visitInvadersEliminated || 0;
+          const target = Math.max(1, Math.min(TARGET_INVADERS_ELIMINATED, state.initialInvaderCount || TARGET_INVADERS_ELIMINATED));
+          const completed = eliminated >= target || alive === 0;
+          return {
+            progress: completed ? 1 : Math.min(1, eliminated / target),
+            completed
+          };
+        },
         render,
         unmount() {
           surface.destroy();

@@ -19,12 +19,25 @@
   const QIX_MAX_X = GW - 2.0;
   const QIX_MIN_Y = 1.0;
   const QIX_MAX_Y = GH - 2.0;
-  // Cell codes: 0=unclaimed, 1=border, 2=sage(#D9EAD3), 3=gold(#F1C232), 4=ochre(#BF9000), 9=active stix
+  // Cell codes: 0=unclaimed, 1=border, 2=#3C78D8, 3=#A4C2F4, 4=#3D85C6 (Slide 10 blue palette), 9=active stix
   const CLAIM_COLORS = {
-    2: COLORS.qixSage,
-    3: COLORS.qixGold,
-    4: COLORS.qixOchre
+    2: '#3C78D8',
+    3: '#A4C2F4',
+    4: '#3D85C6'
   };
+  const TARGET_CLAIM_FRACTION = 0.75;
+
+  function computeClaimedFraction(cells) {
+    let claimed = 0;
+    const totalInterior = (GW - 2) * (GH - 2);
+    for (let y = 1; y < GH - 1; y++) {
+      for (let x = 1; x < GW - 1; x++) {
+        const v = cells[y * GW + x];
+        if (v >= 2 && v <= 4) claimed++;
+      }
+    }
+    return claimed / totalInterior;
+  }
 
   function createEmptyGrid() {
     const cells = new Array(GW * GH).fill(0);
@@ -51,17 +64,20 @@
         }
       }
     };
-    fillRect(1, 38, 16, GH - 2, 2); // sage
-    fillRect(9, 25, 16, 37, 3);     // bright gold
-    fillRect(17, 30, 27, GH - 2, 4); // ochre
+    fillRect(1, 38, 16, GH - 2, 2);
+    fillRect(9, 25, 16, 37, 3);
+    fillRect(17, 30, 27, GH - 2, 4);
+
+    const startFrac = computeClaimedFraction(cells);
+    const topCenterX = Math.floor(GW / 2);
 
     return {
       cells,
       player: {
-        x: Math.floor(GW * 0.45),
-        y: GH - 1,
-        startX: Math.floor(GW * 0.45),
-        startY: GH - 1,
+        x: topCenterX,
+        y: 0,
+        startX: topCenterX,
+        startY: 0,
         drawing: false,
         slowDraw: false,
         moveAccum: 0,
@@ -86,6 +102,9 @@
       ],
       colorToggle: 0,
       bursts: [],
+      claimedFraction: startFrac,
+      initialClaimedFraction: startFrac,
+      roundCompleted: false,
       winFlashTimer: 0
     };
   }
@@ -145,12 +164,37 @@
     transition: 'slide-from-right',
     transitionDuration: DEFAULT_TRANSITION_DURATION_SEC,
     stateVarName: 'qixState',
+    BOX,
+    GW,
+    GH,
+    CLAIM_COLORS,
+    createEmptyGrid,
 
-    mount(mainEl) {
+    mount(mainEl, handoff) {
       if (!window.qixState) {
         window.qixState = createInitialState();
       }
       const state = window.qixState;
+
+      if (handoff && Array.isArray(handoff.prefilledCells)) {
+        const fresh = createInitialState();
+        fresh.cells = handoff.prefilledCells.slice();
+        const frac = computeClaimedFraction(fresh.cells);
+        fresh.claimedFraction = frac;
+        fresh.initialClaimedFraction = frac;
+        fresh.roundCompleted = false;
+        fresh.winFlashTimer = 0;
+        Object.assign(state, fresh);
+      } else if (state.roundCompleted) {
+        Object.assign(state, createInitialState());
+      } else {
+        const frac = computeClaimedFraction(state.cells);
+        state.claimedFraction = frac;
+        if (typeof state.initialClaimedFraction !== 'number') {
+          state.initialClaimedFraction = frac;
+        }
+      }
+
       const surface = createHiDPICanvas(mainEl);
 
       function spawnBurst(gx, gy, color, count = 8) {
@@ -281,9 +325,11 @@
 
         sound.beep(p.slowDraw ? 740 : 580, 0.11, 'triangle', 0.055);
 
-        // If >= 75% claimed -> celebrate and start a fresh empty Qix arena seamlessly!
-        if (claimedCount / totalInterior >= 0.75) {
-          state.winFlashTimer = 0.65;
+        // Update claimed fraction; >= 75% completes the round (do NOT start a new round)
+        state.claimedFraction = claimedCount / totalInterior;
+        if (state.claimedFraction >= TARGET_CLAIM_FRACTION) {
+          state.roundCompleted = true;
+          state.winFlashTimer = 0.30;
           sound.beep(880, 0.2, 'triangle', 0.06);
         }
       }
@@ -348,18 +394,8 @@
       }
 
       function update(dt) {
-        if (state.winFlashTimer > 0) {
-          state.winFlashTimer -= dt;
-          if (state.winFlashTimer <= 0) {
-            state.cells = createEmptyGrid();
-            state.player.x = Math.floor(GW * 0.45);
-            state.player.y = GH - 1;
-            state.player.drawing = false;
-            state.player.trail = [];
-            state.qix.x1 = GW * 0.55; state.qix.y1 = GH * 0.35;
-            state.qix.x2 = GW * 0.72; state.qix.y2 = GH * 0.55;
-            state.qix.history = [];
-          }
+        if (state.roundCompleted) {
+          state.winFlashTimer = Math.max(0, state.winFlashTimer - dt);
           return;
         }
 
@@ -671,6 +707,21 @@
 
       return {
         update,
+        getProgress() {
+          if (state.roundCompleted) {
+            return {
+              progress: 1,
+              completed: state.winFlashTimer <= 0
+            };
+          }
+          const base = state.initialClaimedFraction || 0;
+          const span = Math.max(0.05, TARGET_CLAIM_FRACTION - base);
+          const prog = Math.max(0, Math.min(0.99, ((state.claimedFraction || base) - base) / span));
+          return {
+            progress: prog,
+            completed: false
+          };
+        },
         render,
         unmount() {
           surface.destroy();

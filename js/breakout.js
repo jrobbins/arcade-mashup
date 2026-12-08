@@ -7,10 +7,35 @@
     DEFAULT_TRANSITION_DURATION_SEC,
     keys,
     justPressed,
+    codeDown,
     sound,
     createHiDPICanvas,
     drawPolygon
   } = window.ArcadeMashup;
+
+  const WALL = {
+    cols: 10,
+    rows: 4,
+    marginLeft: 0.032,
+    marginRight: 0.015,
+    marginTop: 0.039,
+    gapX: 0.0185,
+    gapY: 0.028,
+    brickH: 0.0315
+  };
+
+  const TARGET_BLOCKS_BROKEN = 10;
+
+  function getBrickRect(row, col) {
+    const totalW = 1 - WALL.marginLeft - WALL.marginRight;
+    const brickW = (totalW - WALL.gapX * (WALL.cols - 1)) / WALL.cols;
+    return {
+      x: WALL.marginLeft + col * (brickW + WALL.gapX),
+      y: WALL.marginTop + row * (WALL.brickH + WALL.gapY),
+      w: brickW,
+      h: WALL.brickH
+    };
+  }
 
   function createBreakoutBricks() {
     const bricks = [];
@@ -43,6 +68,7 @@
       bricks: createBreakoutBricks(),
       wave: 1,
       bricksDestroyed: 0,
+      visitBricksBroken: 0,
       paddlePulse: 0,
       shards: []
     };
@@ -55,35 +81,36 @@
     transition: 'slide-from-right',
     transitionDuration: DEFAULT_TRANSITION_DURATION_SEC,
     stateVarName: 'breakoutState',
+    WALL,
+    getBrickRect,
+    createBreakoutBricks,
 
-    mount(mainEl) {
+    mount(mainEl, handoff) {
       if (!window.breakoutState) {
         window.breakoutState = createInitialBreakoutState();
       }
       const state = window.breakoutState;
-      const surface = createHiDPICanvas(mainEl);
+      state.visitBricksBroken = 0;
 
-      const WALL = {
-        cols: 10,
-        rows: 4,
-        marginLeft: 0.032,
-        marginRight: 0.015,
-        marginTop: 0.039,
-        gapX: 0.0185,
-        gapY: 0.028,
-        brickH: 0.0315
-      };
-
-      function getBrickRect(row, col) {
-        const totalW = 1 - WALL.marginLeft - WALL.marginRight;
-        const brickW = (totalW - WALL.gapX * (WALL.cols - 1)) / WALL.cols;
-        return {
-          x: WALL.marginLeft + col * (brickW + WALL.gapX),
-          y: WALL.marginTop + row * (WALL.brickH + WALL.gapY),
-          w: brickW,
-          h: WALL.brickH
-        };
+      // Ensure at least TARGET_BLOCKS_BROKEN bricks are alive so completion is achievable
+      const aliveCount = state.bricks.filter((b) => b.alive).length;
+      if (aliveCount < TARGET_BLOCKS_BROKEN) {
+        state.bricks = createBreakoutBricks();
+        state.bricksDestroyed = 0;
       }
+
+      if (handoff) {
+        if (typeof handoff.paddleX === 'number') state.paddleX = handoff.paddleX;
+        if (typeof handoff.ballX === 'number') state.ballX = handoff.ballX;
+        if (typeof handoff.ballY === 'number') state.ballY = handoff.ballY;
+        if (typeof handoff.ballVx === 'number') state.ballVx = handoff.ballVx;
+        if (typeof handoff.ballVy === 'number') state.ballVy = handoff.ballVy;
+        if (typeof handoff.ballSpeed === 'number') state.ballSpeed = handoff.ballSpeed;
+        state.launchTimer = 0;
+        state.shards = [];
+      }
+
+      const surface = createHiDPICanvas(mainEl);
 
       function spawnBrickShards(rect, color) {
         const cx = rect.x + rect.w / 2;
@@ -137,10 +164,10 @@
           }
         }
 
-        // User controls yellow bottom paddle
+        // User controls yellow bottom paddle (Arrow keys or A/D)
         const paddleSpeed = 0.85;
-        if (keys.ArrowLeft) state.paddleX -= paddleSpeed * dt;
-        if (keys.ArrowRight) state.paddleX += paddleSpeed * dt;
+        if (keys.ArrowLeft || codeDown.KeyA) state.paddleX -= paddleSpeed * dt;
+        if (keys.ArrowRight || codeDown.KeyD) state.paddleX += paddleSpeed * dt;
         state.paddleX = Math.max(0.012, Math.min(1 - state.paddleW - 0.012, state.paddleX));
 
         if (state.launchTimer > 0) {
@@ -219,6 +246,7 @@
             if (dx * dx + dy * dy <= rY * rY) {
               b.alive = false;
               state.bricksDestroyed += 1;
+              state.visitBricksBroken = (state.visitBricksBroken || 0) + 1;
               spawnBrickShards(rect, b.color);
 
               const targetSpeed = Math.min(
@@ -343,6 +371,13 @@
 
       return {
         update,
+        getProgress() {
+          const broken = state.visitBricksBroken || 0;
+          return {
+            progress: Math.min(1, broken / TARGET_BLOCKS_BROKEN),
+            completed: broken >= TARGET_BLOCKS_BROKEN
+          };
+        },
         render,
         unmount() {
           surface.destroy();

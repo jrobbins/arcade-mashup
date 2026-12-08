@@ -87,6 +87,7 @@
       shots: [],
       people: createStreetPeople(),
       debris: [],
+      visitBuildingsSmashed: 0,
       cityResetTimer: 0
     };
   }
@@ -244,12 +245,45 @@
     transition: 'slide-from-right',
     transitionDuration: DEFAULT_TRANSITION_DURATION_SEC,
     stateVarName: 'rampageState',
+    GROUND_Y,
+    createCityBuildings,
+    drawPerson,
+    drawHelicopter,
+    drawMonster,
 
-    mount(mainEl) {
+    mount(mainEl, handoff) {
       if (!window.rampageState) {
         window.rampageState = createInitialState();
       }
       const state = window.rampageState;
+      state.visitBuildingsSmashed = 0;
+
+      if (handoff || state.buildings.every((b) => b.collapsed)) {
+        state.buildings = createCityBuildings();
+        state.people = createStreetPeople();
+        state.monster = {
+          x: 0.18,
+          y: 0.72,
+          vy: 0,
+          facing: 1,
+          clinging: true,
+          climbPhase: 0,
+          punchTimer: 0,
+          hitFlashTimer: 0
+        };
+        state.helicopter = {
+          active: true,
+          x: handoff && typeof handoff.helicopterX === 'number' ? handoff.helicopterX : 0.21,
+          y: handoff && typeof handoff.helicopterY === 'number' ? handoff.helicopterY : 0.17,
+          vx: 0.13,
+          rotorPhase: 0,
+          fireTimer: 1.4,
+          respawnTimer: 0
+        };
+        state.shots = [];
+        state.debris = [];
+      }
+
       const surface = createHiDPICanvas(mainEl);
 
       function spawnDebris(x, y, color, count = 7) {
@@ -415,18 +449,8 @@
             if (b.collapseProgress >= 1) {
               b.collapsing = false;
               b.collapsed = true;
+              state.visitBuildingsSmashed = (state.visitBuildingsSmashed || 0) + 1;
             }
-          }
-        }
-
-        // Rebuild city seamlessly once all 3 buildings are demolished
-        if (state.buildings.every((b) => b.collapsed)) {
-          state.cityResetTimer += dt;
-          if (state.cityResetTimer >= 0.9) {
-            state.cityResetTimer = 0;
-            state.buildings = createCityBuildings();
-            state.people = createStreetPeople();
-            sound.beep(520, 0.14, 'triangle', 0.05);
           }
         }
 
@@ -628,6 +652,29 @@
 
       return {
         update,
+        getProgress() {
+          if ((state.visitBuildingsSmashed || 0) >= 1) {
+            return { progress: 1, completed: true };
+          }
+          let maxProg = 0;
+          for (let i = 0; i < state.buildings.length; i++) {
+            const b = state.buildings[i];
+            if (b.collapsed) {
+              maxProg = 1;
+              break;
+            }
+            if (b.collapsing) {
+              maxProg = Math.max(maxProg, 0.75 + Math.min(1, b.collapseProgress) * 0.25);
+            } else {
+              const threshold = Math.max(1, Math.ceil(b.windows.length * 0.45));
+              const smashed = b.windows.filter((w) => w.damage >= 2).length;
+              const cracked = b.windows.filter((w) => w.damage === 1).length;
+              const eff = smashed + cracked * 0.35;
+              maxProg = Math.max(maxProg, Math.min(0.74, (eff / threshold) * 0.75));
+            }
+          }
+          return { progress: maxProg, completed: false };
+        },
         render,
         unmount() {
           surface.destroy();

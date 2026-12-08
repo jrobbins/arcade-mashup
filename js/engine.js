@@ -47,7 +47,7 @@
   };
 
   const DEFAULT_SLIDE_DURATION_SEC = 15;
-  const DEFAULT_TRANSITION_DURATION_SEC = 0.5;
+  const DEFAULT_TRANSITION_DURATION_SEC = 1.0;
 
   // =========================================================================
   // Shared Input Manager (Arrow keys, Spacebar, P for Pause)
@@ -73,10 +73,12 @@
   const codeJustPressed = Object.create(null);
 
   let paused = false;
+  let anyKeyJustPressed = false;
   let onPauseChange = null;
   let onAdvanceShortcut = null;
 
   function clearJustPressed() {
+    anyKeyJustPressed = false;
     for (const k of Object.keys(justPressed)) {
       justPressed[k] = false;
     }
@@ -86,6 +88,7 @@
   }
 
   function clearAllKeys() {
+    anyKeyJustPressed = false;
     for (const k of Object.keys(keys)) {
       keys[k] = false;
       justPressed[k] = false;
@@ -182,6 +185,9 @@
         codeJustPressed[e.code] = true;
       }
       codeDown[e.code] = true;
+      if (!e.repeat && e.key !== 'Shift' && e.key !== 'Control' && e.key !== 'Alt' && e.key !== 'Meta') {
+        anyKeyJustPressed = true;
+      }
       sound.unlock();
     }
 
@@ -285,7 +291,7 @@
     slideEl.appendChild(sidebar);
     slideEl.appendChild(mainEl);
 
-    return { slideEl, mainEl, countdownBar: bar };
+    return { slideEl, mainEl, countdownBar: bar, titleEl };
   }
 
   function createHiDPICanvas(parent) {
@@ -347,39 +353,104 @@
     let currentIndex = 0;
     let activeEntry = null;
     let incomingEntry = null;
+    let customTransitionState = null;
     let elapsedInSlide = 0;
     let transitioning = false;
     let transitionElapsed = 0;
     let transitionDuration = DEFAULT_TRANSITION_DURATION_SEC;
     let lastTimestamp = null;
 
-    function mountSlideAtIndex(index) {
+    function mountSlideAtIndex(index, handoff) {
       const def = slideDefs[index];
-      const { slideEl, mainEl, countdownBar } = createSlideShell(def.title);
+      const { slideEl, mainEl, countdownBar, titleEl } = createSlideShell(def.title);
       viewport.appendChild(slideEl);
-      const instance = def.mount(mainEl);
+      const instance = def.mount(mainEl, handoff);
       instance.render();
-      return { def, slideEl, mainEl, countdownBar, instance };
+      return { def, slideEl, mainEl, countdownBar, titleEl, instance };
     }
 
-    function nextSlideIndex(fromIndex) {
-      const next = fromIndex + 1;
-      if (next >= slideDefs.length) {
-        return slideDefs.length > 1 ? 1 : 0;
+    function resolveTargetIndex(fromIndex, overrideTitle) {
+      let targetIdx;
+      if (overrideTitle) {
+        const found = slideDefs.findIndex((d) => d && !d.redirectToTitle && d.title === overrideTitle);
+        targetIdx = found >= 0 ? found : (fromIndex + 1) % slideDefs.length;
+      } else {
+        targetIdx = fromIndex + 1;
+        if (targetIdx >= slideDefs.length) {
+          targetIdx = 0;
+        }
       }
-      return next;
+      // Follow invisible "Go to <title>" redirect slides immediately without ever showing them
+      let hops = 0;
+      while (slideDefs[targetIdx] && slideDefs[targetIdx].redirectToTitle && hops < 5) {
+        const destTitle = slideDefs[targetIdx].redirectToTitle;
+        const found = slideDefs.findIndex((d) => d && !d.redirectToTitle && d.title === destTitle);
+        if (found < 0) break;
+        targetIdx = found;
+        hops++;
+      }
+      return targetIdx;
     }
 
     function easeInOutCubic(t) {
       return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
     }
 
-    function startTransition() {
-      const nextIdx = nextSlideIndex(currentIndex);
+    function startTransition(overrideTargetTitle) {
+      const nextIdx = resolveTargetIndex(currentIndex, overrideTargetTitle);
+      const fromDef = activeEntry.def;
+      const nextDef = slideDefs[nextIdx];
+      const transitionKey = `${fromDef.id}->${nextDef.id}`;
+      const customTrans = window.ArcadeMashup.transitions[transitionKey];
+
       transitioning = true;
       transitionElapsed = 0;
-      transitionDuration = activeEntry.def.transitionDuration || DEFAULT_TRANSITION_DURATION_SEC;
+      transitionDuration = (customTrans && customTrans.duration) || fromDef.transitionDuration || DEFAULT_TRANSITION_DURATION_SEC;
 
+      if (customTrans && typeof customTrans.prepare === 'function') {
+        const rect = activeEntry.mainEl.getBoundingClientRect();
+        const size = {
+          width: Math.max(1, rect.width || window.innerWidth),
+          height: Math.max(1, rect.height || window.innerHeight)
+        };
+        const prepared = customTrans.prepare(activeEntry, nextDef, size) || {};
+
+        // Create transition stage overlay with shared sidebar and HiDPI canvas
+        const shell = createSlideShell(fromDef.title);
+        shell.slideEl.style.zIndex = '10';
+        shell.countdownBar.style.height = '0%';
+        viewport.appendChild(shell.slideEl);
+        const surface = createHiDPICanvas(shell.mainEl);
+
+        // Mount incoming slide hidden beneath the transition stage with handoff state
+        incomingEntry = mountSlideAtIndex(nextIdx, prepared.handoff);
+        incomingEntry.slideEl.style.visibility = 'hidden';
+        incomingEntry.countdownBar.style.height = '100%';
+
+        // Unmount outgoing slide immediately now that its state has been captured
+        activeEntry.instance.unmount();
+        activeEntry.slideEl.remove();
+        activeEntry = null;
+
+        customTransitionState = {
+          shell,
+          surface,
+          fromTitle: fromDef.title,
+          toTitle: nextDef.title,
+          swappedTitle: false,
+          render: prepared.render
+        };
+
+        // Render initial transition frame immediately (t=0) for zero flicker
+        if (typeof customTransitionState.render === 'function') {
+          const s = surface.getSize();
+          customTransitionState.render(surface.ctx, s.width, s.height, 0, 0, 0);
+        }
+        currentIndex = nextIdx;
+        return;
+      }
+
+      customTransitionState = null;
       incomingEntry = mountSlideAtIndex(nextIdx);
       incomingEntry.slideEl.style.transform = 'translateX(100%)';
       incomingEntry.countdownBar.style.height = '100%';
@@ -387,12 +458,19 @@
     }
 
     function finishTransition() {
+      if (customTransitionState) {
+        customTransitionState.surface.destroy();
+        customTransitionState.shell.slideEl.remove();
+        customTransitionState = null;
+      }
       if (activeEntry) {
         activeEntry.instance.unmount();
         activeEntry.slideEl.remove();
       }
       activeEntry = incomingEntry;
+      activeEntry.slideEl.style.visibility = 'visible';
       activeEntry.slideEl.style.transform = 'translateX(0%)';
+      activeEntry.instance.render();
       incomingEntry = null;
       transitioning = false;
       elapsedInSlide = 0;
@@ -429,30 +507,65 @@
         const progress = Math.min(1, transitionElapsed / transitionDuration);
         const eased = easeInOutCubic(progress);
 
-        if (activeEntry) {
-          activeEntry.slideEl.style.transform = `translateX(${(-eased * 100).toFixed(3)}%)`;
-        }
-        if (incomingEntry) {
-          incomingEntry.slideEl.style.transform = `translateX(${((1 - eased) * 100).toFixed(3)}%)`;
-          incomingEntry.instance.render();
+        if (customTransitionState) {
+          const { shell, surface, toTitle, render } = customTransitionState;
+          // Cross-fade sidebar title cleanly from old title to new title at midpoint
+          if (progress < 0.5) {
+            shell.titleEl.style.opacity = String(Math.max(0, 1 - progress * 2));
+          } else {
+            if (!customTransitionState.swappedTitle) {
+              shell.titleEl.textContent = toTitle;
+              shell.titleEl.className = toTitle.length > 18 ? 'slide-title compact' : 'slide-title';
+              customTransitionState.swappedTitle = true;
+            }
+            shell.titleEl.style.opacity = String(Math.min(1, (progress - 0.5) * 2));
+          }
+          shell.countdownBar.style.height = `${(eased * 100).toFixed(3)}%`;
+
+          if (typeof render === 'function') {
+            const { width, height } = surface.getSize();
+            render(surface.ctx, width, height, progress, eased, dt);
+          }
+        } else {
+          if (activeEntry) {
+            activeEntry.slideEl.style.transform = `translateX(${(-eased * 100).toFixed(3)}%)`;
+          }
+          if (incomingEntry) {
+            incomingEntry.slideEl.style.transform = `translateX(${((1 - eased) * 100).toFixed(3)}%)`;
+            incomingEntry.instance.render();
+          }
         }
 
         if (progress >= 1) {
           finishTransition();
         }
       } else if (activeEntry) {
-        const duration = activeEntry.def.duration || DEFAULT_SLIDE_DURATION_SEC;
-        elapsedInSlide += dt;
-        const remainingFrac = Math.max(0, 1 - elapsedInSlide / duration);
-
-        // Shrink countdown bar from top to bottom over the slide's duration
-        activeEntry.countdownBar.style.height = `${(remainingFrac * 100).toFixed(3)}%`;
-
         activeEntry.instance.update(dt);
+
+        let completed = false;
+        let remainingFrac = 1;
+        let overrideNextTitle = null;
+        if (typeof activeEntry.instance.getProgress === 'function') {
+          const status = activeEntry.instance.getProgress();
+          const prog = Math.max(0, Math.min(1, status && typeof status.progress === 'number' ? status.progress : 0));
+          remainingFrac = 1 - prog;
+          completed = Boolean(status && status.completed);
+          if (status && status.nextSlideTitle) {
+            overrideNextTitle = status.nextSlideTitle;
+          }
+        } else {
+          const duration = activeEntry.def.duration || DEFAULT_SLIDE_DURATION_SEC;
+          elapsedInSlide += dt;
+          remainingFrac = Math.max(0, 1 - elapsedInSlide / duration);
+          completed = elapsedInSlide >= duration;
+        }
+
+        // Shrink progress bar from top to bottom as completion progress advances
+        activeEntry.countdownBar.style.height = `${(remainingFrac * 100).toFixed(3)}%`;
         activeEntry.instance.render();
 
-        if (elapsedInSlide >= duration) {
-          startTransition();
+        if (completed) {
+          startTransition(overrideNextTitle);
         }
       }
 
@@ -472,6 +585,7 @@
     justPressed,
     codeDown,
     codeJustPressed,
+    wasAnyKeyPressed: () => anyKeyJustPressed,
     getRobotronMoveVector,
     getRobotronFireVector,
     isPaused: () => paused,
@@ -479,6 +593,7 @@
     createHiDPICanvas,
     drawPolygon,
     startDeck,
-    slides: {}
+    slides: {},
+    transitions: {}
   };
 })();

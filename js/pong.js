@@ -7,6 +7,7 @@
     DEFAULT_TRANSITION_DURATION_SEC,
     keys,
     justPressed,
+    codeDown,
     sound,
     createHiDPICanvas,
     drawPolygon
@@ -32,9 +33,12 @@
       aiPulse: 0,
       playerMoveDir: 0,
       aiMoveDir: 0,
+      visitHits: 0,
       trail: []
     };
   }
+
+  const TARGET_PLAYER_HITS = 5;
 
   window.ArcadeMashup.slides.pong = {
     id: 'pong',
@@ -49,6 +53,7 @@
         window.pongState = createInitialPongState();
       }
       const state = window.pongState;
+      state.visitHits = 0;
       const surface = createHiDPICanvas(mainEl);
 
       function resetBall(serveDirection) {
@@ -71,14 +76,14 @@
         state.playerPulse = Math.max(0, state.playerPulse - dt * 5);
         state.aiPulse = Math.max(0, state.aiPulse - dt * 5);
 
-        // User controls yellow left paddle
+        // User controls yellow left paddle (Arrow keys or W/S)
         const playerSpeed = 0.82;
         state.playerMoveDir = 0;
-        if (keys.ArrowUp) {
+        if (keys.ArrowUp || codeDown.KeyW) {
           state.playerY -= playerSpeed * dt;
           state.playerMoveDir = -1;
         }
-        if (keys.ArrowDown) {
+        if (keys.ArrowDown || codeDown.KeyS) {
           state.playerY += playerSpeed * dt;
           state.playerMoveDir = 1;
         }
@@ -144,6 +149,7 @@
           state.ballVy = Math.sin(bounceAngle) * state.ballSpeed * aspect * 0.72;
           state.aiReactionOffset = (Math.random() - 0.5) * 0.09;
           state.playerPulse = 1;
+          state.visitHits = (state.visitHits || 0) + 1;
           sound.beep(520, 0.055, 'square', 0.05);
         }
 
@@ -260,6 +266,13 @@
 
       return {
         update,
+        getProgress() {
+          const hits = state.visitHits || 0;
+          return {
+            progress: Math.min(1, hits / TARGET_PLAYER_HITS),
+            completed: hits >= TARGET_PLAYER_HITS
+          };
+        },
         render,
         unmount() {
           surface.destroy();

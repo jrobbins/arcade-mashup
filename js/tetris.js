@@ -7,6 +7,8 @@
     DEFAULT_TRANSITION_DURATION_SEC,
     keys,
     justPressed,
+    codeDown,
+    codeJustPressed,
     sound,
     createHiDPICanvas,
     drawPolygon
@@ -106,8 +108,10 @@
     return { type, rot: 0, x, y: 0 };
   }
 
+  const TARGET_ROWS_CLEARED = 4;
+
   function createInitialTetrisState() {
-    // Start with O active and L next to mirror Slide 5's opening visual
+    // Start with O active and L next to mirror Slide 9's opening visual
     const bag = createShuffledBag();
     return {
       board: createEmptyBoard(),
@@ -122,8 +126,34 @@
       clearAnimTimer: 0,
       lockFlashTimer: 0,
       lockFlashCells: [],
+      visitLinesCleared: 0,
+      lost: false,
       resetFlashTimer: 0
     };
+  }
+
+  function getWellGeometry(width, height) {
+    const dividerX = Math.round(width * 0.53);
+    const cellSize = Math.floor(Math.min((dividerX * 0.9) / COLS, (height * 0.94) / ROWS));
+    const wellW = cellSize * COLS;
+    const wellH = cellSize * ROWS;
+    const wellX = Math.floor((dividerX - wellW) / 2);
+    const wellY = Math.floor((height - wellH) / 2);
+    return { dividerX, cellSize, wellW, wellH, wellX, wellY };
+  }
+
+  function drawCellPolygon(ctx, x, y, size, fill, stroke = COLORS.strokeDark) {
+    const pad = Math.max(1, size * 0.055);
+    const rx = x + pad;
+    const ry = y + pad;
+    const rs = size - pad * 2;
+    drawPolygon(
+      ctx,
+      [[rx, ry], [rx + rs, ry], [rx + rs, ry + rs], [rx, ry + rs]],
+      fill,
+      stroke,
+      1
+    );
   }
 
   window.ArcadeMashup.slides.tetris = {
@@ -133,12 +163,38 @@
     transition: 'slide-from-right',
     transitionDuration: DEFAULT_TRANSITION_DURATION_SEC,
     stateVarName: 'tetrisState',
+    COLS,
+    ROWS,
+    TETROMINOES,
+    createEmptyBoard,
+    getWellGeometry,
+    drawCellPolygon,
 
-    mount(mainEl) {
+    mount(mainEl, handoff) {
       if (!window.tetrisState) {
         window.tetrisState = createInitialTetrisState();
       }
       const state = window.tetrisState;
+
+      if (handoff && Array.isArray(handoff.prefilledBoard)) {
+        state.board = handoff.prefilledBoard.map((row) => row.slice());
+        state.active = makePiece('O');
+        state.nextType = 'L';
+        state.clearingRows = [];
+        state.clearAnimTimer = 0;
+        state.dropTimer = 0;
+        state.lockFlashTimer = 0;
+        state.visitLinesCleared = 0;
+        state.lost = false;
+        state.resetFlashTimer = 0;
+      } else if (state.lost || (state.visitLinesCleared || 0) >= TARGET_ROWS_CLEARED) {
+        const fresh = createInitialTetrisState();
+        Object.assign(state, fresh);
+      } else {
+        state.visitLinesCleared = 0;
+        state.lost = false;
+      }
+
       const surface = createHiDPICanvas(mainEl);
 
       function getCells(piece, dx = 0, dy = 0, rot = piece.rot) {
@@ -167,10 +223,12 @@
         const next = makePiece(state.nextType);
         state.nextType = pullNextType();
         if (!isValid(next, 0, 0, next.rot)) {
-          // Topped out -> seamlessly clear board to give player another life
-          state.board = createEmptyBoard();
-          state.resetFlashTimer = 0.28;
-          sound.beep(170, 0.2, 'sawtooth', 0.045);
+          // Topped out -> player lost the game; do NOT start a new round
+          state.lost = true;
+          state.active = null;
+          state.resetFlashTimer = 0.25;
+          sound.beep(170, 0.22, 'sawtooth', 0.045);
+          return;
         }
         state.active = next;
         state.dropTimer = 0;
@@ -210,6 +268,7 @@
       }
 
       function commitLineClears() {
+        const clearedCount = state.clearingRows.length;
         const remaining = [];
         for (let r = 0; r < ROWS; r++) {
           if (!state.clearingRows.includes(r)) {
@@ -221,6 +280,11 @@
         }
         state.board = remaining;
         state.clearingRows = [];
+        state.visitLinesCleared = (state.visitLinesCleared || 0) + clearedCount;
+        if (state.visitLinesCleared >= TARGET_ROWS_CLEARED) {
+          state.active = null;
+          return;
+        }
         spawnNextPiece();
       }
 
@@ -276,13 +340,17 @@
           return;
         }
 
+        if (state.lost || (state.visitLinesCleared || 0) >= TARGET_ROWS_CLEARED) {
+          return;
+        }
+
         if (!state.active) {
           spawnNextPiece();
           return;
         }
 
-        // Rotation (ArrowUp)
-        if (justPressed.ArrowUp) {
+        // Rotation (ArrowUp or W)
+        if (justPressed.ArrowUp || codeJustPressed.KeyW) {
           tryRotate();
         }
 
@@ -292,13 +360,13 @@
           return;
         }
 
-        // Horizontal movement with smooth DAS auto-repeat
-        const desiredDir = (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0);
-        if (justPressed.ArrowLeft) {
+        // Horizontal movement with smooth DAS auto-repeat (Arrows or A/D)
+        const desiredDir = ((keys.ArrowRight || codeDown.KeyD) ? 1 : 0) - ((keys.ArrowLeft || codeDown.KeyA) ? 1 : 0);
+        if (justPressed.ArrowLeft || codeJustPressed.KeyA) {
           tryMoveX(-1);
           state.moveRepeatDir = -1;
           state.moveRepeatTimer = 0.18;
-        } else if (justPressed.ArrowRight) {
+        } else if (justPressed.ArrowRight || codeJustPressed.KeyD) {
           tryMoveX(1);
           state.moveRepeatDir = 1;
           state.moveRepeatTimer = 0.18;
@@ -313,8 +381,8 @@
           state.moveRepeatTimer = 0.18;
         }
 
-        // Gravity + soft drop (ArrowDown)
-        const interval = keys.ArrowDown ? 0.055 : state.dropInterval;
+        // Gravity + soft drop (ArrowDown or S)
+        const interval = (keys.ArrowDown || codeDown.KeyS) ? 0.055 : state.dropInterval;
         state.dropTimer += dt;
         if (state.dropTimer >= interval) {
           state.dropTimer = 0;
@@ -326,20 +394,6 @@
         }
       }
 
-      function drawCellPolygon(ctx, x, y, size, fill, stroke = COLORS.strokeDark) {
-        const pad = Math.max(1, size * 0.055);
-        const rx = x + pad;
-        const ry = y + pad;
-        const rs = size - pad * 2;
-        drawPolygon(
-          ctx,
-          [[rx, ry], [rx + rs, ry], [rx + rs, ry + rs], [rx, ry + rs]],
-          fill,
-          stroke,
-          1
-        );
-      }
-
       function render() {
         const { ctx } = surface;
         const { width, height } = surface.getSize();
@@ -347,8 +401,9 @@
         ctx.fillStyle = COLORS.bgMain;
         ctx.fillRect(0, 0, width, height);
 
-        // Vertical divider line matching Slide 5 (at ~53% of main playfield)
-        const dividerX = Math.round(width * 0.53);
+        const { dividerX, cellSize, wellW, wellH, wellX, wellY } = getWellGeometry(width, height);
+
+        // Vertical divider line matching Slide 9 (at ~53% of main playfield)
         ctx.save();
         ctx.strokeStyle = COLORS.accentTeal;
         ctx.lineWidth = 1.5;
@@ -357,13 +412,6 @@
         ctx.lineTo(dividerX + 0.5, height);
         ctx.stroke();
         ctx.restore();
-
-        // Compute centered 10x20 Tetris well in the left panel
-        const cellSize = Math.floor(Math.min((dividerX * 0.9) / COLS, (height * 0.94) / ROWS));
-        const wellW = cellSize * COLS;
-        const wellH = cellSize * ROWS;
-        const wellX = Math.floor((dividerX - wellW) / 2);
-        const wellY = Math.floor((height - wellH) / 2);
 
         // Subtle well boundary & faint grid lines
         ctx.save();
@@ -497,6 +545,14 @@
 
       return {
         update,
+        getProgress() {
+          const cleared = state.visitLinesCleared || 0;
+          const completed = Boolean(state.lost) || (cleared >= TARGET_ROWS_CLEARED && state.clearingRows.length === 0);
+          return {
+            progress: completed ? 1 : Math.min(1, cleared / TARGET_ROWS_CLEARED),
+            completed
+          };
+        },
         render,
         unmount() {
           surface.destroy();

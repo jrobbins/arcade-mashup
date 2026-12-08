@@ -7,24 +7,69 @@
     DEFAULT_TRANSITION_DURATION_SEC,
     keys,
     justPressed,
+    codeDown,
     sound,
     createHiDPICanvas,
     drawPolygon
   } = window.ArcadeMashup;
 
-  const SILO_X = 0.478;
-  const SILO_TOP_Y = 0.793;
   const GROUND_Y = 0.916;
-  const MAX_AMMO = 10;
+  const GROUND_BAR_H = 0.052;
+
+  // 3 Red trapezoid bases matching Slides 6 (Lunar Lander) and 7 (Missile Command)
+  const BASES = [
+    { cx: 0.155, topY: 0.822, wTop: 0.052, wBot: 0.080, maxAmmo: 5 },
+    { cx: 0.478, topY: 0.793, wTop: 0.075, wBot: 0.115, maxAmmo: 8 },
+    { cx: 0.822, topY: 0.847, wTop: 0.052, wBot: 0.080, maxAmmo: 5 }
+  ];
+
+  // Stacked chevron offsets [ox, oy] relative to each base's (cx, topY)
+  const BASE_AMMO_SLOTS = [
+    // Left base (5 missiles: 2 top, 3 bottom)
+    [
+      [-0.011, 0.025], [0.011, 0.025],
+      [-0.021, 0.068], [0.0, 0.068], [0.021, 0.068]
+    ],
+    // Center base (8 missiles: 3 top, 5 bottom)
+    [
+      [-0.020, 0.027], [0.0, 0.027], [0.020, 0.027],
+      [-0.036, 0.082], [-0.018, 0.082], [0.0, 0.082], [0.018, 0.082], [0.036, 0.082]
+    ],
+    // Right base (5 missiles: 2 top, 3 bottom)
+    [
+      [-0.011, 0.022], [0.011, 0.022],
+      [-0.021, 0.056], [0.0, 0.056], [0.021, 0.056]
+    ]
+  ];
 
   function createCities() {
-    const xs = [0.105, 0.228, 0.360, 0.608, 0.731, 0.863];
-    return xs.map((x) => ({ x, y: 0.905, w: 0.062, h: 0.087, alive: true }));
+    // 6 miniature Rampage-style 3-building cities arranged around the 3 bases (matching Slide 7)
+    const xs = [0.063, 0.240, 0.373, 0.575, 0.700, 0.920];
+    return xs.map((x) => ({ x, y: GROUND_Y, w: 0.072, h: 0.080, alive: true }));
   }
 
-  function spawnEnemyMissile(cities, startX, elapsedTime = 0) {
+  function createBasesState() {
+    return BASES.map((b, idx) => ({
+      cx: b.cx,
+      topY: b.topY,
+      wTop: b.wTop,
+      wBot: b.wBot,
+      maxAmmo: b.maxAmmo,
+      ammo: b.maxAmmo,
+      slots: BASE_AMMO_SLOTS[idx]
+    }));
+  }
+
+  function spawnEnemyMissile(cities, bases, startX, elapsedTime = 0) {
     const aliveTargets = cities.filter((c) => c.alive).map((c) => ({ x: c.x, y: GROUND_Y }));
-    aliveTargets.push({ x: SILO_X, y: SILO_TOP_Y + 0.04 });
+    for (let i = 0; i < bases.length; i++) {
+      if (bases[i].ammo > 0) {
+        aliveTargets.push({ x: bases[i].cx, y: bases[i].topY + 0.03 });
+      }
+    }
+    if (aliveTargets.length === 0) {
+      aliveTargets.push({ x: 0.5, y: GROUND_Y });
+    }
     const target = aliveTargets[Math.floor(Math.random() * aliveTargets.length)];
     const sx = startX !== undefined ? startX : 0.04 + Math.random() * 0.92;
     const dx = target.x - sx;
@@ -50,42 +95,66 @@
 
   function createInitialMissileCommandState() {
     const cities = createCities();
-    // Start with 2 slow descending blue missiles matching Slide 7
-    const m1 = spawnEnemyMissile(cities, 0.04, 0);
-    m1.x = 0.068; m1.y = 0.145;
-    const m2 = spawnEnemyMissile(cities, 0.88, 0);
-    m2.x = 0.865; m2.y = 0.11;
+    const bases = createBasesState();
+    const m1 = spawnEnemyMissile(cities, bases, 0.08, 0);
+    m1.x = 0.11; m1.y = 0.14;
+    const m2 = spawnEnemyMissile(cities, bases, 0.88, 0);
+    m2.x = 0.855; m2.y = 0.11;
+    const totalAmmo = bases.reduce((sum, b) => sum + b.ammo, 0);
 
     return {
       crosshairX: 0.245,
       crosshairY: 0.41,
       crosshairPulse: 0,
-      ammo: MAX_AMMO,
-      reloadTimer: 0,
+      bases,
+      bonusShipMissile: null, // { x, y, active: true } if landed safely on Lunar Lander
+      initialTotalAmmo: totalAmmo,
       cities,
       enemyMissiles: [m1, m2],
       elapsedTime: 0,
       spawnTimer: 1.8,
       counterMissiles: [],
-      explosions: [],
-      rebuildFlashTimer: 0
+      explosions: []
     };
   }
 
-  function drawCityPolygon(ctx, cx, bottomY, w, h) {
+  // Miniature 3-building Rampage city cluster matching Slide 7 groups
+  function drawCityCluster(ctx, cx, bottomY, w, h) {
     const left = cx - w / 2;
-    const pts = [
-      [left, bottomY],
-      [left + w * 0.04, bottomY - h * 0.78],
-      [left + w * 0.20, bottomY - h * 0.42],
-      [left + w * 0.34, bottomY - h * 0.98],
-      [left + w * 0.49, bottomY - h * 0.42],
-      [left + w * 0.65, bottomY - h * 0.96],
-      [left + w * 0.79, bottomY - h * 0.44],
-      [left + w * 0.92, bottomY - h * 0.78],
-      [left + w, bottomY]
+    // 3 skyscrapers in the exact Rampage proportions (4-story blue, 7-story mauve, 7-story pink)
+    const specs = [
+      { rx: 0.03, rw: 0.29, rh: 0.59, floors: 4, color: COLORS.bldgBlue },
+      { rx: 0.355, rw: 0.29, rh: 0.96, floors: 7, color: COLORS.bldgMauve },
+      { rx: 0.68, rw: 0.29, rh: 0.96, floors: 7, color: COLORS.bldgPink }
     ];
-    drawPolygon(ctx, pts, COLORS.goldCity, COLORS.strokeDark, 1);
+    for (let i = 0; i < specs.length; i++) {
+      const s = specs[i];
+      const bx = left + s.rx * w;
+      const bw = s.rw * w;
+      const bh = s.rh * h;
+      const by = bottomY - bh;
+      drawPolygon(ctx, [[bx, by], [bx + bw, by], [bx + bw, bottomY], [bx, bottomY]], s.color, COLORS.strokeDark, 0.7);
+
+      // Tiny grey window grid
+      const cols = 4;
+      const padX = bw * 0.08;
+      const stepX = (bw - padX * 2) / cols;
+      const stepY = (bh * 0.92) / s.floors;
+      const winW = Math.max(1, stepX * 0.68);
+      const winH = Math.max(1, stepY * 0.58);
+      ctx.fillStyle = COLORS.lightGrey;
+      for (let r = 0; r < s.floors; r++) {
+        for (let c = 0; c < cols; c++) {
+          const wx = bx + padX + c * stepX + (stepX - winW) / 2;
+          const wy = by + bh * 0.05 + r * stepY + (stepY - winH) / 2;
+          ctx.fillRect(wx, wy, winW, winH);
+        }
+      }
+    }
+    // Thin green Rampage ground strip along city base
+    const gh = Math.max(1.5, h * 0.06);
+    ctx.fillStyle = COLORS.tempestWeb;
+    ctx.fillRect(left, bottomY - gh * 0.5, w, gh);
   }
 
   function drawRocketChevron(ctx, cx, cy, w, h) {
@@ -96,6 +165,83 @@
       [cx - w * 0.5, cy + h * 0.55]
     ];
     drawPolygon(ctx, pts, COLORS.playerLime, null, 0);
+  }
+
+  function drawBasesAndTerrain(ctx, width, height, bases, missileRevealFrac = 1) {
+    // 3 Red trapezoid bases (#CC0000)
+    for (let i = 0; i < bases.length; i++) {
+      const b = bases[i];
+      const cx = b.cx * width;
+      const topY = b.topY * height;
+      const botY = GROUND_Y * height + 4;
+      const halfTop = (b.wTop * width) / 2;
+      const halfBot = (b.wBot * width) / 2;
+      drawPolygon(
+        ctx,
+        [
+          [cx - halfTop, topY],
+          [cx + halfTop, topY],
+          [cx + halfBot, botY],
+          [cx - halfBot, botY]
+        ],
+        COLORS.redBase,
+        null,
+        0
+      );
+    }
+
+    // Red ground bar (#CC0000)
+    const barMargin = width * 0.01;
+    const barH = height * GROUND_BAR_H;
+    drawPolygon(
+      ctx,
+      [
+        [barMargin, GROUND_Y * height],
+        [width - barMargin, GROUND_Y * height],
+        [width - barMargin, GROUND_Y * height + barH],
+        [barMargin, GROUND_Y * height + barH]
+      ],
+      COLORS.redBase,
+      null,
+      0
+    );
+
+    // Stacked yellow missile chevrons on each base (supports one-by-one reveal during transition)
+    const chevW = width * 0.0135;
+    const chevH = height * 0.034;
+    for (let bi = 0; bi < bases.length; bi++) {
+      const b = bases[bi];
+      const total = Math.min(b.ammo, b.slots.length);
+      const visibleFloat = total * Math.max(0, Math.min(1, missileRevealFrac));
+      for (let i = 0; i < total; i++) {
+        const slotProg = Math.max(0, Math.min(1, visibleFloat - i));
+        if (slotProg <= 0.01) continue;
+        const [ox, oy] = b.slots[i];
+        const scale = 0.35 + 0.65 * slotProg;
+        drawRocketChevron(
+          ctx,
+          (b.cx + ox) * width,
+          (b.topY + oy) * height,
+          chevW * scale,
+          chevH * scale
+        );
+      }
+    }
+  }
+
+  function drawCrosshair(ctx, cx, cy, height, pulse = 0) {
+    const arm = height * (0.032 + pulse * 0.01);
+    const gap = height * 0.008;
+    ctx.save();
+    ctx.strokeStyle = COLORS.playerLime;
+    ctx.lineWidth = Math.max(2.5, height * 0.005);
+    ctx.beginPath();
+    ctx.moveTo(cx - arm, cy); ctx.lineTo(cx - gap, cy);
+    ctx.moveTo(cx + gap, cy); ctx.lineTo(cx + arm, cy);
+    ctx.moveTo(cx, cy - arm); ctx.lineTo(cx, cy - gap);
+    ctx.moveTo(cx, cy + gap); ctx.lineTo(cx, cy + arm);
+    ctx.stroke();
+    ctx.restore();
   }
 
   function drawExplosionPolygon(ctx, cx, cy, radius, phase, color) {
@@ -116,13 +262,50 @@
     transition: 'slide-from-right',
     transitionDuration: DEFAULT_TRANSITION_DURATION_SEC,
     stateVarName: 'missileCommandState',
+    GROUND_Y,
+    BASES,
+    BASE_AMMO_SLOTS,
+    createCities,
+    createBasesState,
+    createInitialMissileCommandState,
+    drawCityCluster,
+    drawRocketChevron,
+    drawBasesAndTerrain,
+    drawCrosshair,
 
-    mount(mainEl) {
+    mount(mainEl, handoff) {
       if (!window.missileCommandState) {
         window.missileCommandState = createInitialMissileCommandState();
       }
       const state = window.missileCommandState;
+
+      // Reset fresh round when arriving via Lunar Lander transition or when previously completed
+      const totalAmmoNow =
+        state.bases.reduce((sum, b) => sum + b.ammo, 0) +
+        (state.bonusShipMissile && state.bonusShipMissile.active ? 1 : 0);
+      const aliveCitiesNow = state.cities.filter((c) => c.alive).length;
+
+      if (handoff || totalAmmoNow <= 0 || aliveCitiesNow <= 1) {
+        const fresh = createInitialMissileCommandState();
+        Object.assign(state, fresh);
+        if (handoff && handoff.bonusShipMissile) {
+          state.bonusShipMissile = { ...handoff.bonusShipMissile, active: true };
+          state.initialTotalAmmo += 1;
+        }
+      }
+
       const surface = createHiDPICanvas(mainEl);
+
+      function getRemainingAmmo() {
+        let sum = 0;
+        for (let i = 0; i < state.bases.length; i++) {
+          sum += state.bases[i].ammo;
+        }
+        if (state.bonusShipMissile && state.bonusShipMissile.active) {
+          sum += 1;
+        }
+        return sum;
+      }
 
       function spawnExplosion(x, y, maxR, isEnemy = false) {
         state.explosions.push({
@@ -143,51 +326,68 @@
 
         state.elapsedTime = (state.elapsedTime || 0) + dt;
         state.crosshairPulse = Math.max(0, state.crosshairPulse - dt * 5);
-        state.rebuildFlashTimer = Math.max(0, state.rebuildFlashTimer - dt);
 
-        // Move yellow crosshair with arrow keys
+        // Move yellow crosshair with arrow keys or ASWD
         const moveSpeed = 0.62;
-        if (keys.ArrowLeft) state.crosshairX -= moveSpeed * dt;
-        if (keys.ArrowRight) state.crosshairX += moveSpeed * dt;
-        if (keys.ArrowUp) state.crosshairY -= moveSpeed * dt;
-        if (keys.ArrowDown) state.crosshairY += moveSpeed * dt;
+        if (keys.ArrowLeft || codeDown.KeyA) state.crosshairX -= moveSpeed * dt;
+        if (keys.ArrowRight || codeDown.KeyD) state.crosshairX += moveSpeed * dt;
+        if (keys.ArrowUp || codeDown.KeyW) state.crosshairY -= moveSpeed * dt;
+        if (keys.ArrowDown || codeDown.KeyS) state.crosshairY += moveSpeed * dt;
         state.crosshairX = Math.max(0.03, Math.min(0.97, state.crosshairX));
         state.crosshairY = Math.max(0.05, Math.min(0.76, state.crosshairY));
 
-        // Automatic silo reload if empty
-        if (state.ammo <= 0) {
-          state.reloadTimer -= dt;
-          if (state.reloadTimer <= 0) {
-            state.ammo = MAX_AMMO;
-            sound.beep(540, 0.08, 'triangle', 0.04);
-          }
-        }
+        // Launch counter-missile on Spacebar from nearest base (or landed Lunar Lander bonus missile!)
+        if (justPressed.Space && getRemainingAmmo() > 0) {
+          let bestSource = null;
+          let bestDist = Infinity;
 
-        // Launch counter-missile on Spacebar
-        if (justPressed.Space && state.ammo > 0) {
-          const sx = SILO_X;
-          const sy = SILO_TOP_Y;
-          const dx = state.crosshairX - sx;
-          const dy = state.crosshairY - sy;
-          const dist = Math.hypot(dx * aspect, dy) || 0.001;
-          const speed = 1.05;
-          state.counterMissiles.push({
-            startX: sx,
-            startY: sy,
-            x: sx,
-            y: sy,
-            targetX: state.crosshairX,
-            targetY: state.crosshairY,
-            vx: (dx / dist) * speed,
-            vy: (dy / dist) * speed,
-            remaining: dist / speed
-          });
-          state.ammo -= 1;
-          if (state.ammo <= 0) {
-            state.reloadTimer = 0.9;
+          for (let i = 0; i < state.bases.length; i++) {
+            const b = state.bases[i];
+            if (b.ammo <= 0) continue;
+            const d = Math.abs(b.cx - state.crosshairX);
+            if (d < bestDist) {
+              bestDist = d;
+              bestSource = { type: 'base', base: b, x: b.cx, y: b.topY };
+            }
           }
-          state.crosshairPulse = 1;
-          sound.beep(640, 0.06, 'square', 0.045);
+          if (state.bonusShipMissile && state.bonusShipMissile.active) {
+            const d = Math.abs(state.bonusShipMissile.x - state.crosshairX);
+            if (d <= bestDist) {
+              bestDist = d;
+              bestSource = {
+                type: 'bonus',
+                x: state.bonusShipMissile.x,
+                y: state.bonusShipMissile.y
+              };
+            }
+          }
+
+          if (bestSource) {
+            const sx = bestSource.x;
+            const sy = bestSource.y;
+            const dx = state.crosshairX - sx;
+            const dy = state.crosshairY - sy;
+            const dist = Math.hypot(dx * aspect, dy) || 0.001;
+            const speed = 1.05;
+            state.counterMissiles.push({
+              startX: sx,
+              startY: sy,
+              x: sx,
+              y: sy,
+              targetX: state.crosshairX,
+              targetY: state.crosshairY,
+              vx: (dx / dist) * speed,
+              vy: (dy / dist) * speed,
+              remaining: dist / speed
+            });
+            if (bestSource.type === 'base') {
+              bestSource.base.ammo -= 1;
+            } else {
+              state.bonusShipMissile.active = false;
+            }
+            state.crosshairPulse = 1;
+            sound.beep(bestSource.type === 'bonus' ? 760 : 640, 0.06, 'square', 0.045);
+          }
         }
 
         // Update player counter-missiles
@@ -207,7 +407,7 @@
         // Spawn incoming blue ballistic missiles (starting slow and gradually speeding up)
         state.spawnTimer -= dt;
         if (state.spawnTimer <= 0 && state.enemyMissiles.length < 7) {
-          state.enemyMissiles.push(spawnEnemyMissile(state.cities, undefined, state.elapsedTime));
+          state.enemyMissiles.push(spawnEnemyMissile(state.cities, state.bases, undefined, state.elapsedTime));
           const ramp = Math.min(1, state.elapsedTime / 55);
           state.spawnTimer = Math.max(0.75, 1.85 - ramp * 0.85) + Math.random() * 0.9;
         }
@@ -221,7 +421,7 @@
           // MIRV split mid-air
           if (m.canSplit && m.y >= m.splitY && state.enemyMissiles.length < 9) {
             m.canSplit = false;
-            const child = spawnEnemyMissile(state.cities, m.x, state.elapsedTime);
+            const child = spawnEnemyMissile(state.cities, state.bases, m.x, state.elapsedTime);
             child.startX = m.x;
             child.startY = m.y;
             child.x = m.x;
@@ -254,7 +454,7 @@
             sound.beep(130, 0.18, 'sawtooth', 0.05);
             for (let ci = 0; ci < state.cities.length; ci++) {
               const city = state.cities[ci];
-              if (city.alive && Math.abs(m.x - city.x) < city.w * 0.85) {
+              if (city.alive && Math.abs(m.x - city.x) < city.w * 0.72) {
                 city.alive = false;
               }
             }
@@ -276,15 +476,6 @@
             ex.r = ex.maxR * (1 - (frac - 0.55) / 0.45);
           }
         }
-
-        // If all cities are destroyed -> give player another life by rebuilding seamlessly
-        if (state.cities.every((c) => !c.alive)) {
-          state.cities = createCities();
-          state.ammo = MAX_AMMO;
-          state.enemyMissiles = [];
-          state.rebuildFlashTimer = 0.35;
-          sound.beep(580, 0.16, 'triangle', 0.05);
-        }
       }
 
       function render() {
@@ -294,7 +485,7 @@
         ctx.fillStyle = COLORS.bgMain;
         ctx.fillRect(0, 0, width, height);
 
-        // Incoming enemy missiles: blue trail + circular warhead matching Slide 7
+        // Incoming enemy missiles: blue trail + circular warhead
         for (let i = 0; i < state.enemyMissiles.length; i++) {
           const m = state.enemyMissiles[i];
           ctx.save();
@@ -326,7 +517,6 @@
           ctx.lineTo(cm.x * width, cm.y * height);
           ctx.stroke();
 
-          // Small target marker at destination
           const tx = cm.targetX * width;
           const ty = cm.targetY * height;
           const m = Math.max(4, height * 0.009);
@@ -350,89 +540,44 @@
           drawExplosionPolygon(ctx, ex.x * width, ex.y * height, ex.r * height, ex.phase, color);
         }
 
-        // 6 Gold cities (#FFE599) sitting on the red ground bar
+        // 6 miniature Rampage-style 3-building cities sitting along the red ground bar
         for (let i = 0; i < state.cities.length; i++) {
           const c = state.cities[i];
           if (!c.alive) continue;
-          drawCityPolygon(ctx, c.x * width, GROUND_Y * height + 2, c.w * width, c.h * height);
+          drawCityCluster(ctx, c.x * width, GROUND_Y * height, c.w * width, c.h * height);
         }
 
-        // Central red trapezoid missile battery (#CC0000)
-        const siloWTop = width * 0.075;
-        const siloWBot = width * 0.115;
-        const siloCx = SILO_X * width;
-        const siloTop = SILO_TOP_Y * height;
-        const siloBot = GROUND_Y * height + 4;
-        drawPolygon(
-          ctx,
-          [
-            [siloCx - siloWTop / 2, siloTop],
-            [siloCx + siloWTop / 2, siloTop],
-            [siloCx + siloWBot / 2, siloBot],
-            [siloCx - siloWBot / 2, siloBot]
-          ],
-          COLORS.redBase,
-          null,
-          0
-        );
+        // 3 Red trapezoid bases, red ground bar, and stacked yellow missiles
+        drawBasesAndTerrain(ctx, width, height, state.bases, 1);
 
-        // Red ground bar (#CC0000)
-        const barMargin = width * 0.01;
-        const barH = height * 0.052;
-        drawPolygon(
-          ctx,
-          [
-            [barMargin, GROUND_Y * height],
-            [width - barMargin, GROUND_Y * height],
-            [width - barMargin, GROUND_Y * height + barH],
-            [barMargin, GROUND_Y * height + barH]
-          ],
-          COLORS.redBase,
-          null,
-          0
-        );
-
-        // Stacked yellow missile chevrons inside the central red battery (up to 10)
-        const ammoSlots = [
-          // Top row (4)
-          [-0.025, 0.027], [-0.0085, 0.027], [0.0085, 0.027], [0.025, 0.027],
-          // Bottom row (6)
-          [-0.036, 0.085], [-0.0215, 0.085], [-0.007, 0.085], [0.007, 0.085], [0.0215, 0.085], [0.036, 0.085]
-        ];
-        const chevW = width * 0.014;
-        const chevH = height * 0.035;
-        for (let i = 0; i < Math.min(state.ammo, ammoSlots.length); i++) {
-          const [ox, oy] = ammoSlots[i];
-          drawRocketChevron(ctx, (SILO_X + ox) * width, (SILO_TOP_Y + oy) * height, chevW, chevH);
+        // Bonus shrunken Asteroids spaceship missile (earned from safe Lunar Lander touchdown!)
+        if (state.bonusShipMissile && state.bonusShipMissile.active) {
+          drawRocketChevron(
+            ctx,
+            state.bonusShipMissile.x * width,
+            state.bonusShipMissile.y * height,
+            width * 0.015,
+            height * 0.036
+          );
         }
 
-        // Yellow crosshair (#EEFF41 matching Slide 7)
-        const cx = state.crosshairX * width;
-        const cy = state.crosshairY * height;
-        const arm = height * (0.032 + state.crosshairPulse * 0.01);
-        const gap = height * 0.008;
-        ctx.save();
-        ctx.strokeStyle = COLORS.playerLime;
-        ctx.lineWidth = Math.max(2.5, height * 0.005);
-        ctx.beginPath();
-        ctx.moveTo(cx - arm, cy); ctx.lineTo(cx - gap, cy);
-        ctx.moveTo(cx + gap, cy); ctx.lineTo(cx + arm, cy);
-        ctx.moveTo(cx, cy - arm); ctx.lineTo(cx, cy - gap);
-        ctx.moveTo(cx, cy + gap); ctx.lineTo(cx, cy + arm);
-        ctx.stroke();
-        ctx.restore();
-
-        // Brief flash when cities rebuild
-        if (state.rebuildFlashTimer > 0) {
-          ctx.save();
-          ctx.fillStyle = `rgba(255, 229, 153, ${(state.rebuildFlashTimer * 0.7).toFixed(3)})`;
-          ctx.fillRect(0, 0, width, height);
-          ctx.restore();
-        }
+        // Yellow crosshair (#EEFF41)
+        drawCrosshair(ctx, state.crosshairX * width, state.crosshairY * height, height, state.crosshairPulse);
       }
 
       return {
         update,
+        getProgress() {
+          const ammoLeft = getRemainingAmmo();
+          const aliveCities = state.cities.filter((c) => c.alive).length;
+          const ammoProg = 1 - ammoLeft / Math.max(1, state.initialTotalAmmo || 18);
+          const cityProg = Math.min(1, (6 - aliveCities) / 5);
+          const completed = ammoLeft <= 0 || aliveCities <= 1;
+          return {
+            progress: completed ? 1 : Math.max(0, Math.min(1, Math.max(ammoProg, cityProg))),
+            completed
+          };
+        },
         render,
         unmount() {
           surface.destroy();

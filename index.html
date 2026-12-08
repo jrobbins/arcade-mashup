@@ -233,6 +233,7 @@
   <script src="js/space-invaders.js"></script>
   <script src="js/tetris.js"></script>
   <script src="js/asteroids.js"></script>
+  <script src="js/lunar-lander.js"></script>
   <script src="js/missile-command.js"></script>
   <script src="js/pacman.js"></script>
   <script src="js/qbert.js"></script>
@@ -243,6 +244,8 @@
   <script src="js/frogger.js"></script>
   <script src="js/rampage.js"></script>
   <script src="js/qix.js"></script>
+  <script src="js/targ.js"></script>
+  <script src="js/high-scores.js"></script>
   <script src="js/pong-breakout.js"></script>
   <script src="js/robotron-asteroids.js"></script>
   <script src="js/space-invaders-breakout.js"></script>
@@ -254,16 +257,28 @@
   <script src="js/joust-asteroids.js"></script>
   <script src="js/frogger-asteroids.js"></script>
   <script src="js/frogger-pong.js"></script>
-  <script src="js/pong-frogger.js"></script>
+  <script src="js/transitions.js"></script>
   <script>
     window.ArcadeMashup.startDeck([
+      // Series 1: Main series (Slides 1-11)
       window.ArcadeMashup.slides.splash,
       window.ArcadeMashup.slides.pong,
       window.ArcadeMashup.slides.breakout,
       window.ArcadeMashup.slides.spaceInvaders,
-      window.ArcadeMashup.slides.tetris,
       window.ArcadeMashup.slides.asteroids,
+      window.ArcadeMashup.slides.lunarLander,
       window.ArcadeMashup.slides.missileCommand,
+      window.ArcadeMashup.slides.rampage,
+      window.ArcadeMashup.slides.tetris,
+      window.ArcadeMashup.slides.qix,
+      window.ArcadeMashup.slides.targ,
+
+      // High Scores Initials Entry & Series Menu Hub (Slides 12-13)
+      window.ArcadeMashup.slides.highScoresEntry,
+      window.ArcadeMashup.slides.highScoresMenu,
+
+      // Series 2: More classics (Slides 14-22)
+      window.ArcadeMashup.slides.splashClassics,
       window.ArcadeMashup.slides.pacman,
       window.ArcadeMashup.slides.qbert,
       window.ArcadeMashup.slides.trackAndField,
@@ -271,8 +286,10 @@
       window.ArcadeMashup.slides.joust,
       window.ArcadeMashup.slides.robotron,
       window.ArcadeMashup.slides.frogger,
-      window.ArcadeMashup.slides.rampage,
-      window.ArcadeMashup.slides.qix,
+      { id: 'goto-more-menu-classics', title: 'Go to "More menu"', redirectToTitle: 'More menu' },
+
+      // Series 3: Crazy mashups (Slides 23-35)
+      window.ArcadeMashup.slides.splashMashups,
       window.ArcadeMashup.slides.pongBreakout,
       window.ArcadeMashup.slides.robotronAsteroids,
       window.ArcadeMashup.slides.spaceInvadersBreakout,
@@ -284,7 +301,7 @@
       window.ArcadeMashup.slides.joustAsteroids,
       window.ArcadeMashup.slides.froggerAsteroids,
       window.ArcadeMashup.slides.froggerPong,
-      window.ArcadeMashup.slides.pongFrogger
+      { id: 'goto-more-menu-mashups', title: 'Go to "More menu"', redirectToTitle: 'More menu' }
     ]);
   </script>
 </body>

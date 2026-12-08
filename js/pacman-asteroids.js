@@ -7,6 +7,7 @@
     DEFAULT_TRANSITION_DURATION_SEC,
     keys,
     justPressed,
+    codeDown,
     sound,
     createHiDPICanvas,
     drawPolygon
@@ -270,10 +271,10 @@
         const ship = state.ship;
         ship.invulnTimer = Math.max(0, ship.invulnTimer - dt);
 
-        // Rotate and thrust spaceship
-        if (keys.ArrowLeft) ship.angle -= 4.3 * dt;
-        if (keys.ArrowRight) ship.angle += 4.3 * dt;
-        if (keys.ArrowUp) {
+        // Rotate and thrust spaceship (Arrow keys or ASWD)
+        if (keys.ArrowLeft || codeDown.KeyA) ship.angle -= 4.3 * dt;
+        if (keys.ArrowRight || codeDown.KeyD) ship.angle += 4.3 * dt;
+        if (keys.ArrowUp || codeDown.KeyW) {
           const thrust = 11.5;
           ship.vx += Math.cos(ship.angle) * thrust * dt;
           ship.vy += Math.sin(ship.angle) * thrust * dt;
@@ -331,49 +332,76 @@
           sound.beep(780, 0.15, 'triangle', 0.055);
         }
 
-        // Fire bullets (max 4 active)
+        // Fire bullets (max 4 active; bounce off walls; travel distance = height of screen = ROWS tiles)
         if ((justPressed.Space || keys.Space) && state.fireCooldown <= 0 && state.bullets.length < 4) {
           const bSpd = 12.5;
+          const noseX = ship.x + Math.cos(ship.angle) * 0.40;
+          const noseY = ship.y + Math.sin(ship.angle) * 0.40;
+          const startInWall = collidesWithMaze(noseX, noseY, 0.14);
           state.bullets.push({
-            x: ship.x + Math.cos(ship.angle) * 0.42,
-            y: ship.y + Math.sin(ship.angle) * 0.42,
+            x: startInWall ? ship.x : noseX,
+            y: startInWall ? ship.y : noseY,
             vx: Math.cos(ship.angle) * bSpd,
             vy: Math.sin(ship.angle) * bSpd,
-            life: 1.4
+            distTraveled: 0,
+            maxDist: ROWS
           });
           state.fireCooldown = 0.16;
           sound.beep(780, 0.045, 'square', 0.04);
         }
 
-        // Update bullets: stop on walls, turn ghosts into eyes on hit!
+        // Update bullets: bounce off maze walls, travel screen height distance (ROWS), turn ghosts into eyes
+        const bulletR = 0.14;
+        const bSubsteps = 2;
+        const bSubDt = dt / bSubsteps;
         for (let i = state.bullets.length - 1; i >= 0; i--) {
           const b = state.bullets[i];
-          b.life -= dt;
-          b.x += b.vx * dt;
-          b.y += b.vy * dt;
-          if (b.x < 0) b.x += COLS;
-          if (b.x >= COLS) b.x -= COLS;
-
-          const bc = ((Math.floor(b.x) % COLS) + COLS) % COLS;
-          const br = Math.floor(b.y);
-          if (b.life <= 0 || isWall(bc, br, false)) {
-            state.bullets.splice(i, 1);
-            continue;
-          }
-
           let hitGhost = false;
-          for (let gi = 0; gi < state.ghosts.length; gi++) {
-            const g = state.ghosts[gi];
-            if (g.mode === 'roam' && Math.hypot(b.x - g.x, b.y - g.y) < 0.56) {
-              g.mode = 'eaten';
-              g.needsTurn = true;
-              spawnBurst(g.x, g.y, g.color, 7);
-              sound.beep(840, 0.11, 'triangle', 0.055);
-              hitGhost = true;
+          let expired = false;
+
+          for (let s = 0; s < bSubsteps; s++) {
+            const nx = b.x + b.vx * bSubDt;
+            if (collidesWithMaze(nx, b.y, bulletR)) {
+              b.vx = -b.vx;
+              sound.beep(520, 0.025, 'square', 0.02);
+            } else {
+              b.x = nx;
+            }
+
+            const ny = b.y + b.vy * bSubDt;
+            if (collidesWithMaze(b.x, ny, bulletR)) {
+              b.vy = -b.vy;
+              sound.beep(520, 0.025, 'square', 0.02);
+            } else {
+              b.y = ny;
+            }
+
+            if (b.x < 0) b.x += COLS;
+            if (b.x >= COLS) b.x -= COLS;
+
+            b.distTraveled = (b.distTraveled || 0) + Math.hypot(b.vx, b.vy) * bSubDt;
+            if (b.distTraveled >= (b.maxDist || ROWS)) {
+              expired = true;
               break;
             }
+
+            for (let gi = 0; gi < state.ghosts.length; gi++) {
+              const g = state.ghosts[gi];
+              if (g.mode === 'roam' && Math.hypot(b.x - g.x, b.y - g.y) < 0.56) {
+                g.mode = 'eaten';
+                g.needsTurn = true;
+                spawnBurst(g.x, g.y, g.color, 7);
+                sound.beep(840, 0.11, 'triangle', 0.055);
+                hitGhost = true;
+                break;
+              }
+            }
+            if (hitGhost) break;
           }
-          if (hitGhost) state.bullets.splice(i, 1);
+
+          if (hitGhost || expired) {
+            state.bullets.splice(i, 1);
+          }
         }
 
         // Update ghosts (rock-solid tile-center movement)

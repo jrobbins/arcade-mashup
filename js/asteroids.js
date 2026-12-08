@@ -7,6 +7,8 @@
     DEFAULT_TRANSITION_DURATION_SEC,
     keys,
     justPressed,
+    codeDown,
+    codeJustPressed,
     sound,
     createHiDPICanvas,
     drawPolygon
@@ -46,8 +48,37 @@
     };
   }
 
+  function getAsteroidWorkUnits(list) {
+    let total = 0;
+    for (let i = 0; i < list.length; i++) {
+      const sz = list[i].size;
+      total += sz === 3 ? 7 : sz === 2 ? 3 : 1;
+    }
+    return total;
+  }
+
+  function createSafeInitialAsteroids(shipX, shipY) {
+    const specs = [
+      [0.22, 0.30, 3, 0.045, 0.03],
+      [0.75, 0.28, 3, -0.05, 0.035],
+      [0.68, 0.53, 2, -0.06, -0.04],
+      [0.77, 0.62, 2, 0.055, -0.05],
+      [0.66, 0.72, 1, -0.08, 0.06],
+      [0.83, 0.74, 1, 0.075, 0.05]
+    ];
+    return specs.map(([ax, ay, size, vx, vy]) => {
+      let x = ax;
+      let y = ay;
+      if (Math.hypot(x - shipX, y - shipY) < 0.24) {
+        x = (shipX + 0.42) % 1;
+        y = (shipY + 0.36) % 1;
+      }
+      return makeAsteroid(x, y, size, vx, vy);
+    });
+  }
+
   function createInitialAsteroidsState() {
-    // Opening layout echoing Slide 6 (ship center aiming up-right, large/medium/small rocks)
+    const asteroids = createSafeInitialAsteroids(0.42, 0.51);
     return {
       ship: {
         x: 0.42,
@@ -61,14 +92,8 @@
       },
       bullets: [],
       fireCooldown: 0,
-      asteroids: [
-        makeAsteroid(0.22, 0.30, 3, 0.045, 0.03),
-        makeAsteroid(0.75, 0.28, 3, -0.05, 0.035),
-        makeAsteroid(0.68, 0.53, 2, -0.06, -0.04),
-        makeAsteroid(0.77, 0.62, 2, 0.055, -0.05),
-        makeAsteroid(0.66, 0.72, 1, -0.08, 0.06),
-        makeAsteroid(0.83, 0.74, 1, 0.075, 0.05)
-      ],
+      asteroids,
+      initialWorkUnits: getAsteroidWorkUnits(asteroids),
       sparks: []
     };
   }
@@ -95,12 +120,40 @@
     transition: 'slide-from-right',
     transitionDuration: DEFAULT_TRANSITION_DURATION_SEC,
     stateVarName: 'asteroidsState',
+    ASTEROID_TIERS,
+    makeAsteroid,
+    createSafeInitialAsteroids,
 
-    mount(mainEl) {
+    mount(mainEl, handoff) {
       if (!window.asteroidsState) {
         window.asteroidsState = createInitialAsteroidsState();
       }
       const state = window.asteroidsState;
+
+      if (handoff) {
+        if (typeof handoff.shipX === 'number') state.ship.x = handoff.shipX;
+        if (typeof handoff.shipY === 'number') state.ship.y = handoff.shipY;
+        state.ship.vx = typeof handoff.shipVx === 'number' ? handoff.shipVx : 0;
+        state.ship.vy = typeof handoff.shipVy === 'number' ? handoff.shipVy : 0;
+        if (typeof handoff.shipAngle === 'number') state.ship.angle = handoff.shipAngle;
+        state.ship.invulnTimer = 0.8;
+        if (Array.isArray(handoff.asteroids) && handoff.asteroids.length > 0) {
+          state.asteroids = handoff.asteroids;
+        } else if (state.asteroids.length === 0) {
+          state.asteroids = createSafeInitialAsteroids(state.ship.x, state.ship.y);
+        }
+        state.bullets = [];
+        state.sparks = [];
+        state.initialWorkUnits = Math.max(1, getAsteroidWorkUnits(state.asteroids));
+      } else {
+        if (state.asteroids.length === 0) {
+          state.asteroids = spawnWaveAsteroids(state.ship.x, state.ship.y);
+          state.initialWorkUnits = Math.max(1, getAsteroidWorkUnits(state.asteroids));
+        } else if (!state.initialWorkUnits) {
+          state.initialWorkUnits = Math.max(1, getAsteroidWorkUnits(state.asteroids));
+        }
+      }
+
       const surface = createHiDPICanvas(mainEl);
 
       function spawnSparks(x, y, color, count = 7) {
@@ -135,21 +188,21 @@
         ship.hyperspaceCooldown = Math.max(0, ship.hyperspaceCooldown - dt);
         state.fireCooldown = Math.max(0, state.fireCooldown - dt);
 
-        // Rotate ship
+        // Rotate ship (Arrow keys or A/D)
         const rotSpeed = 4.2;
-        if (keys.ArrowLeft) ship.angle -= rotSpeed * dt;
-        if (keys.ArrowRight) ship.angle += rotSpeed * dt;
+        if (keys.ArrowLeft || codeDown.KeyA) ship.angle -= rotSpeed * dt;
+        if (keys.ArrowRight || codeDown.KeyD) ship.angle += rotSpeed * dt;
 
-        // Thrust forward
-        if (keys.ArrowUp) {
+        // Thrust forward (ArrowUp or W)
+        if (keys.ArrowUp || codeDown.KeyW) {
           const accel = 0.62;
           ship.vx += (Math.cos(ship.angle) * accel / aspect) * dt;
           ship.vy += Math.sin(ship.angle) * accel * dt;
           ship.thrustPhase += dt * 36;
         }
 
-        // Hyperspace warp (ArrowDown)
-        if (justPressed.ArrowDown && ship.hyperspaceCooldown <= 0) {
+        // Hyperspace warp (ArrowDown or S)
+        if ((justPressed.ArrowDown || codeJustPressed.KeyS) && ship.hyperspaceCooldown <= 0) {
           spawnSparks(ship.x, ship.y, COLORS.playerLime, 8);
           ship.x = 0.12 + Math.random() * 0.76;
           ship.y = 0.12 + Math.random() * 0.76;
@@ -175,8 +228,8 @@
         ship.x = wrap(ship.x + ship.vx * dt);
         ship.y = wrap(ship.y + ship.vy * dt);
 
-        // Fire projectiles (Spacebar, limited to 4 active bullets at a time)
-        if ((justPressed.Space || keys.Space) && state.fireCooldown <= 0 && state.bullets.length < 4) {
+        // Fire projectiles (Spacebar, limited to 3 active bullets at a time)
+        if ((justPressed.Space || keys.Space) && state.fireCooldown <= 0 && state.bullets.length < 3) {
           const noseDist = 0.032;
           const bx = wrap(ship.x + (Math.cos(ship.angle) * noseDist) / aspect);
           const by = wrap(ship.y + Math.sin(ship.angle) * noseDist);
@@ -265,12 +318,7 @@
           }
         }
 
-        // Spawn next wave when all asteroids destroyed
-        if (state.asteroids.length === 0) {
-          state.asteroids = spawnWaveAsteroids(ship.x, ship.y);
-          sound.beep(520, 0.14, 'triangle', 0.05);
-        }
-
+        // Completion criteria: destroy all asteroids, do NOT start a new round
         // Update sparks
         for (let i = state.sparks.length - 1; i >= 0; i--) {
           const s = state.sparks[i];
@@ -349,7 +397,7 @@
           const toWorld = (lx, ly) => [sx + lx * cos - ly * sin, sy + lx * sin + ly * cos];
 
           // Animated thruster flame polygon when thrusting
-          if (keys.ArrowUp) {
+          if (keys.ArrowUp || codeDown.KeyW) {
             const flameLen = len * (0.65 + 0.35 * Math.sin(ship.thrustPhase));
             const flamePts = [
               toWorld(-len * 0.45, -len * 0.25),
@@ -372,6 +420,14 @@
 
       return {
         update,
+        getProgress() {
+          const remaining = getAsteroidWorkUnits(state.asteroids);
+          const total = Math.max(1, state.initialWorkUnits || 1);
+          return {
+            progress: Math.min(1, (total - remaining) / total),
+            completed: state.asteroids.length === 0
+          };
+        },
         render,
         unmount() {
           surface.destroy();
