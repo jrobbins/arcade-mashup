@@ -568,7 +568,14 @@
         ctx.fillStyle = COLORS.bgMain;
         ctx.fillRect(0, 0, width, height);
 
-        // 9 x 5 grid of green Targ building squares (#93C47D matching Slide 11)
+        // Bright green outer border frame (#00FF00 matching Slide 13)
+        ctx.save();
+        ctx.strokeStyle = COLORS.frogGreen;
+        ctx.lineWidth = 2.2;
+        ctx.strokeRect(width * 0.008, height * 0.014, width * 0.984, height * 0.972);
+        ctx.restore();
+
+        // 9 x 5 grid of green Targ building squares (#93C47D matching Slide 13)
         for (let br = 0; br < BUILDING_ROWS; br++) {
           for (let bc = 0; bc < BUILDING_COLS; bc++) {
             const rect = getBuildingRect(bc, br);

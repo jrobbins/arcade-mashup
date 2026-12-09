@@ -7,6 +7,8 @@
     DEFAULT_TRANSITION_DURATION_SEC,
     keys,
     justPressed,
+    codeDown,
+    codeJustPressed,
     sound,
     createHiDPICanvas,
     drawPolygon
@@ -198,12 +200,12 @@
         state.invulnTimer = Math.max(0, state.invulnTimer - dt);
 
         // Move claw 360 degrees around the closed web rim
-        const desiredDir = (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0);
-        if (justPressed.ArrowLeft) {
+        const desiredDir = ((keys.ArrowRight || codeDown.KeyD) ? 1 : 0) - ((keys.ArrowLeft || codeDown.KeyA) ? 1 : 0);
+        if (justPressed.ArrowLeft || codeJustPressed.KeyA) {
           movePlayer(-1);
           state.moveRepeatDir = -1;
           state.moveRepeatTimer = 0.14;
-        } else if (justPressed.ArrowRight) {
+        } else if (justPressed.ArrowRight || codeJustPressed.KeyD) {
           movePlayer(1);
           state.moveRepeatDir = 1;
           state.moveRepeatTimer = 0.14;

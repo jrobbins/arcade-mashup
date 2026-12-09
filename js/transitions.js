@@ -1267,19 +1267,19 @@
           }
         }
 
-        // 3. Morph city's green base strip into Rampage's full green ground strip
+        // 3. Morph city's red base strip into Rampage's full red street (#CC0000 matching Slide 10)
         const gx = lerp(cityLeft, 0.014, eased) * width;
         const gw = lerp(chosenCity.w, 0.972, eased) * width;
         const gy = lerp(mc.GROUND_Y, rp.GROUND_Y, eased) * height;
-        const gh = lerp(chosenCity.h * 0.06, 0.044, eased) * height;
-        drawPolygon(ctx, [[gx, gy], [gx + gw, gy], [gx + gw, gy + gh], [gx, gy + gh]], COLORS.tempestWeb, COLORS.strokeDark, 1);
+        const gh = lerp(0.052, 0.044, eased) * height;
+        drawPolygon(ctx, [[gx, gy], [gx + gw, gy], [gx + gw, gy + gh], [gx, gy + gh]], COLORS.redBase, COLORS.strokeDark, 1);
 
-        // 4. Gently fade in Rampage yellow monster & street people
+        // 4. Gently fade in Rampage giant yellow King Kong ape
         if (eased > 0.25) {
           const charAlpha = clamp((eased - 0.25) / 0.75, 0, 1);
           ctx.save();
           ctx.globalAlpha = charAlpha;
-          rp.drawMonster(ctx, 0.18 * width, 0.72 * height, height * 0.27, 1, 0, 0, 0);
+          rp.drawMonster(ctx, 0.18 * width, 0.72 * height, height * 0.25, 1, 0, 0, 0, 'climb', 0, 0, 1);
           ctx.restore();
         }
 
@@ -1353,6 +1353,7 @@
 
       const monsterSnap = { ...rpState.monster };
       const heliSnap = rpState.helicopter ? { ...rpState.helicopter } : { active: false };
+      const tankSnap = rpState.tank ? { ...rpState.tank } : { active: false };
       const peopleSnap = (rpState.people || []).map((p) => ({ ...p }));
 
       const handoff = { prefilledBoard };
@@ -1422,7 +1423,7 @@
           ctx.restore();
         }
 
-        // 2. Fade out Rampage green ground strip
+        // 2. Fade out Rampage red street (#CC0000 matching Slide 10)
         if (fadeOut > 0.01) {
           ctx.save();
           ctx.globalAlpha = fadeOut;
@@ -1430,7 +1431,7 @@
           const gw = width * 0.972;
           const gy = rp.GROUND_Y * height;
           const gh = height * 0.044;
-          drawPolygon(ctx, [[gx, gy], [gx + gw, gy], [gx + gw, gy + gh], [gx, gy + gh]], COLORS.tempestWeb, COLORS.strokeDark, 1);
+          drawPolygon(ctx, [[gx, gy], [gx + gw, gy], [gx + gw, gy + gh], [gx, gy + gh]], COLORS.redBase, COLORS.strokeDark, 1);
           ctx.restore();
         }
 
@@ -1504,23 +1505,34 @@
           }
         }
 
-        // 4. Fade out Rampage street people and yellow monster
+        // 4. Fade out Rampage people, tank (if present), and giant yellow King Kong ape
         if (fadeOut > 0.01) {
           ctx.save();
           ctx.globalAlpha = fadeOut;
           for (let i = 0; i < peopleSnap.length; i++) {
             const p = peopleSnap[i];
-            rp.drawPerson(ctx, p.x * width, rp.GROUND_Y * height, height * 0.065, p.phase);
+            let py = rp.GROUND_Y * height;
+            if (p.onRoofOf >= 0 && rpState.buildings[p.onRoofOf] && !rpState.buildings[p.onRoofOf].collapsed) {
+              py = rpState.buildings[p.onRoofOf].y * height;
+            }
+            rp.drawPerson(ctx, p.x * width, py, height * 0.065, p.phase);
+          }
+          if (tankSnap.active && typeof rp.drawTank === 'function') {
+            rp.drawTank(ctx, tankSnap.x * width, rp.GROUND_Y * height, height * 0.115, tankSnap.facing || -1, tankSnap.treadPhase || 0, 0, tankSnap.hp);
           }
           rp.drawMonster(
             ctx,
             monsterSnap.x * width,
             monsterSnap.y * height,
-            height * 0.27,
+            height * 0.25,
             monsterSnap.facing,
             monsterSnap.climbPhase,
             monsterSnap.punchTimer,
-            monsterSnap.hitFlashTimer
+            monsterSnap.hitFlashTimer,
+            monsterSnap.stance || 'climb',
+            monsterSnap.walkPhase || 0,
+            monsterSnap.eatTimer || 0,
+            monsterSnap.punchHand || 1
           );
           ctx.restore();
         }
@@ -1958,9 +1970,8 @@
         // 2. Slide on-screen keyboard down off bottom of screen
         hs.drawKeyboard(ctx, width, height, keyRowSnap, keyColSnap, eased * height * 0.72);
 
-        // 3. Glide high scores list smoothly from right (0.56) to left (0.045)
-        const listXNorm = lerp(0.56, 0.045, eased);
-        hs.drawScoreList(ctx, width, height, initialsSnap, listXNorm, -1, 0);
+        // 3. Keep high scores list anchored cleanly on the left (0.045) matching Slides 18 & 19
+        hs.drawScoreList(ctx, width, height, initialsSnap, 0.045, -1, 0);
 
         // 4. Slide the 3 green menu choices (middle "More classics" highlighted) in from the right
         const menuOffsetX = (1 - eased) * width * 0.72;
@@ -2565,7 +2576,7 @@
         if (eased > 0.05) {
           ctx.save();
           ctx.globalAlpha = eased;
-          robShared.drawRobotronHero(ctx, px, py, height * 0.105, progress * 12, jState.player.facing || 1);
+          robShared.drawRobotronHero(ctx, px, py, height * 0.128, progress * 12, jState.player.facing || 1);
           ctx.restore();
         }
       };

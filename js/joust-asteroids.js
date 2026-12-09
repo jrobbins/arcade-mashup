@@ -7,6 +7,8 @@
     DEFAULT_TRANSITION_DURATION_SEC,
     keys,
     justPressed,
+    codeDown,
+    codeJustPressed,
     sound,
     createHiDPICanvas,
     drawPolygon
@@ -204,10 +206,10 @@
 
         // Horizontal movement & glide
         const accel = p.grounded ? 1.15 : 0.72;
-        if (keys.ArrowLeft) {
+        if (keys.ArrowLeft || codeDown.KeyA) {
           p.vx -= accel * dt;
           p.facing = -1;
-        } else if (keys.ArrowRight) {
+        } else if (keys.ArrowRight || codeDown.KeyD) {
           p.vx += accel * dt;
           p.facing = 1;
         } else if (p.grounded) {
@@ -218,7 +220,7 @@
         p.vx = Math.max(-0.44, Math.min(0.44, p.vx));
 
         // Flap wings on Spacebar or ArrowUp
-        if (justPressed.Space || justPressed.ArrowUp) {
+        if (justPressed.Space || justPressed.ArrowUp || codeJustPressed.KeyW) {
           p.vy = Math.max(-0.56, p.vy - 0.38);
           if (p.vy > -0.28) p.vy = -0.34;
           p.wingFlap = 1;

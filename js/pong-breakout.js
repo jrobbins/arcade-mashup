@@ -7,6 +7,7 @@
     DEFAULT_TRANSITION_DURATION_SEC,
     keys,
     justPressed,
+    codeDown,
     sound,
     createHiDPICanvas,
     drawPolygon
@@ -144,8 +145,8 @@
 
         // User controls yellow left paddle
         const playerSpeed = 0.82;
-        if (keys.ArrowUp) state.playerY -= playerSpeed * dt;
-        if (keys.ArrowDown) state.playerY += playerSpeed * dt;
+        if (keys.ArrowUp || codeDown.KeyW) state.playerY -= playerSpeed * dt;
+        if (keys.ArrowDown || codeDown.KeyS) state.playerY += playerSpeed * dt;
         state.playerY = Math.max(0.015, Math.min(1 - state.paddleH - 0.015, state.playerY));
 
         // Computer controls blue right paddle

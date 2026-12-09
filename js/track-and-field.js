@@ -6,6 +6,7 @@
     DEFAULT_SLIDE_DURATION_SEC,
     DEFAULT_TRANSITION_DURATION_SEC,
     justPressed,
+    codeJustPressed,
     sound,
     createHiDPICanvas,
     drawPolygon
@@ -208,9 +209,9 @@
         state.stumbleTimer = Math.max(0, state.stumbleTimer - dt);
         state.finishFlashTimer = Math.max(0, state.finishFlashTimer - dt);
 
-        // Alternating Left / Right key presses propel the runner forward
-        const pressedLeft = justPressed.ArrowLeft;
-        const pressedRight = justPressed.ArrowRight;
+        // Alternating Left / Right (or A / D) key presses propel the runner forward
+        const pressedLeft = justPressed.ArrowLeft || codeJustPressed.KeyA;
+        const pressedRight = justPressed.ArrowRight || codeJustPressed.KeyD;
 
         if (pressedLeft && state.lastStepKey !== 'ArrowLeft') {
           state.lastStepKey = 'ArrowLeft';
@@ -224,8 +225,8 @@
           sound.beep(360, 0.025, 'triangle', 0.03);
         }
 
-        // Jump over hurdles on Spacebar (or ArrowUp)
-        if ((justPressed.Space || justPressed.ArrowUp) && state.jumpY <= 0.001) {
+        // Jump over hurdles on Spacebar (or ArrowUp / W)
+        if ((justPressed.Space || justPressed.ArrowUp || codeJustPressed.KeyW) && state.jumpY <= 0.001) {
           state.jumpVy = 0.88;
           // Small forward push if jumping from near standstill so hurdle jumps feel responsive
           if (state.speed < 4.5) state.speed = Math.max(state.speed, 4.5);

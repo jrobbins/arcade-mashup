@@ -58,19 +58,20 @@
 
   function drawBanner(ctx, width, height, text, yOffsetPx = 0) {
     ctx.save();
-    const fontSize = Math.round(Math.max(22, Math.min(width * 0.036, height * 0.068)));
+    const fontSize = Math.round(Math.max(20, Math.min(width * 0.036, height * 0.066)));
     ctx.font = `400 ${fontSize}px 'Roboto Mono', monospace`;
     ctx.fillStyle = COLORS.playerLime;
-    ctx.textAlign = 'center';
+    ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(text, width * 0.5, height * 0.095 + yOffsetPx);
+    ctx.fillText(text, width * 0.045, height * 0.095 + yOffsetPx);
     ctx.restore();
   }
 
   function drawKeyboard(ctx, width, height, keyRow, keyCol, yOffsetPx = 0) {
-    const startX = width * 0.035;
-    const startY = height * 0.345 + yOffsetPx;
-    const stepX = width * 0.044;
+    // Positioned on the RIGHT half of Slide 18 (to the right of the #1..#8 High Scores list)
+    const startX = width * 0.415;
+    const startY = height * 0.375 + yOffsetPx;
+    const stepX = width * 0.043;
     const stepY = height * 0.105;
     const boxW = width * 0.042;
     const boxH = height * 0.092;
@@ -303,8 +304,8 @@
         ctx.fillRect(0, 0, width, height);
 
         drawBanner(ctx, width, height, 'Congratulations!  You have a high score!', 0);
+        drawScoreList(ctx, width, height, state.initials, 0.045, state.cursorSlot, state.pulseClock);
         drawKeyboard(ctx, width, height, state.keyRow, state.keyCol, 0);
-        drawScoreList(ctx, width, height, state.initials, 0.56, state.cursorSlot, state.pulseClock);
       }
 
       return {

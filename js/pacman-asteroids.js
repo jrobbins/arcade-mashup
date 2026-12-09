@@ -652,7 +652,7 @@
           const sin = Math.sin(ship.angle);
           const toW = (lx, ly) => [sx + lx * cos - ly * sin, sy + lx * sin + ly * cos];
 
-          if (keys.ArrowUp) {
+          if (keys.ArrowUp || codeDown.KeyW) {
             const flameLen = len * (0.6 + 0.35 * Math.sin(ship.thrustPhase));
             drawPolygon(
               ctx,

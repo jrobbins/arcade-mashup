@@ -7,6 +7,7 @@
     DEFAULT_TRANSITION_DURATION_SEC,
     keys,
     justPressed,
+    codeDown,
     sound,
     createHiDPICanvas,
     drawPolygon
@@ -207,10 +208,10 @@
 
         // Move yellow crosshair
         const moveSpeed = 0.62;
-        if (keys.ArrowLeft) state.crosshairX -= moveSpeed * dt;
-        if (keys.ArrowRight) state.crosshairX += moveSpeed * dt;
-        if (keys.ArrowUp) state.crosshairY -= moveSpeed * dt;
-        if (keys.ArrowDown) state.crosshairY += moveSpeed * dt;
+        if (keys.ArrowLeft || codeDown.KeyA) state.crosshairX -= moveSpeed * dt;
+        if (keys.ArrowRight || codeDown.KeyD) state.crosshairX += moveSpeed * dt;
+        if (keys.ArrowUp || codeDown.KeyW) state.crosshairY -= moveSpeed * dt;
+        if (keys.ArrowDown || codeDown.KeyS) state.crosshairY += moveSpeed * dt;
         state.crosshairX = Math.max(0.03, Math.min(0.97, state.crosshairX));
         state.crosshairY = Math.max(0.05, Math.min(0.76, state.crosshairY));
 

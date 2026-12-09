@@ -307,7 +307,7 @@
     return { grunts, electrodes, humans };
   }
 
-  const TARGET_ENEMIES_DESTROYED = 10;
+  const TARGET_ROUNDS_CLEARED = 2;
 
   function createInitialRobotronState() {
     const wave = createWaveEntities(0.50, 0.48);
@@ -327,7 +327,8 @@
       electrodes: wave.electrodes,
       humans: wave.humans,
       bursts: [],
-      visitEnemiesDestroyed: 0
+      roundInitialGrunts: wave.grunts.length,
+      visitRoundsCleared: 0
     };
   }
 
@@ -349,7 +350,7 @@
       }
       const state = window.robotronState;
 
-      if (handoff || (state.visitEnemiesDestroyed || 0) >= TARGET_ENEMIES_DESTROYED) {
+      if (handoff || (state.visitRoundsCleared || 0) >= TARGET_ROUNDS_CLEARED || state.grunts.length === 0) {
         const fresh = createInitialRobotronState();
         if (handoff) {
           if (typeof handoff.playerX === 'number') fresh.player.x = Math.max(0.05, Math.min(0.95, handoff.playerX));
@@ -363,10 +364,12 @@
           } else {
             fresh.grunts = wave.grunts;
           }
+          fresh.roundInitialGrunts = Math.max(1, fresh.grunts.length);
         }
         Object.assign(state, fresh);
       } else {
-        state.visitEnemiesDestroyed = 0;
+        state.visitRoundsCleared = 0;
+        state.roundInitialGrunts = Math.max(1, state.grunts.length);
       }
 
       const surface = createHiDPICanvas(mainEl);
@@ -389,8 +392,18 @@
       function triggerPlayerHit() {
         const p = state.player;
         spawnBurst(p.x, p.y, COLORS.playerLime, 10);
-        // Clear any threats right on top of player & seamlessly grant another life
-        state.grunts = state.grunts.filter((g) => Math.hypot(g.x - p.x, g.y - p.y) > 0.18);
+        // Push nearby grunts safely outward (so dying doesn't clear the round) & grant another life
+        for (let i = 0; i < state.grunts.length; i++) {
+          const g = state.grunts[i];
+          const dx = g.x - p.x;
+          const dy = g.y - p.y;
+          const d = Math.hypot(dx, dy);
+          if (d < 0.22) {
+            const ang = d > 0.001 ? Math.atan2(dy, dx) : (i * 1.1);
+            g.x = Math.max(0.05, Math.min(0.95, p.x + Math.cos(ang) * 0.24));
+            g.y = Math.max(0.14, Math.min(0.92, p.y + Math.sin(ang) * 0.24));
+          }
+        }
         state.electrodes = state.electrodes.filter((e) => Math.hypot(e.x - p.x, e.y - p.y) > 0.12);
         p.invulnTimer = 1.5;
         sound.beep(140, 0.2, 'sawtooth', 0.05);
@@ -456,7 +469,6 @@
             if (dx * dx + dy * dy < 0.048 * 0.048) {
               spawnBurst(g.x, g.y, COLORS.brightRed, 6);
               state.grunts.splice(gi, 1);
-              state.visitEnemiesDestroyed = (state.visitEnemiesDestroyed || 0) + 1;
               hit = true;
               sound.beep(480, 0.055, 'triangle', 0.045);
               break;
@@ -471,7 +483,6 @@
               if (dx * dx + dy * dy < 0.038 * 0.038) {
                 spawnBurst(e.x, e.y, COLORS.joustPad, 5);
                 state.electrodes.splice(ei, 1);
-                state.visitEnemiesDestroyed = (state.visitEnemiesDestroyed || 0) + 1;
                 hit = true;
                 sound.beep(600, 0.045, 'square', 0.035);
                 break;
@@ -529,13 +540,17 @@
           }
         }
 
-        // Spawn next wave when all Grunts are defeated
-        if (state.grunts.length === 0) {
-          const nextWave = createWaveEntities(p.x, p.y);
-          state.grunts = nextWave.grunts;
-          state.electrodes = nextWave.electrodes;
-          state.humans = nextWave.humans;
-          sound.beep(660, 0.12, 'triangle', 0.05);
+        // Round cleared when all Grunts are defeated; complete after 2 cleared rounds
+        if (state.grunts.length === 0 && (state.visitRoundsCleared || 0) < TARGET_ROUNDS_CLEARED) {
+          state.visitRoundsCleared = (state.visitRoundsCleared || 0) + 1;
+          sound.beep(660, 0.14, 'triangle', 0.055);
+          if (state.visitRoundsCleared < TARGET_ROUNDS_CLEARED) {
+            const nextWave = createWaveEntities(p.x, p.y);
+            state.grunts = nextWave.grunts;
+            state.electrodes = nextWave.electrodes;
+            state.humans = nextWave.humans;
+            state.roundInitialGrunts = Math.max(1, nextWave.grunts.length);
+          }
         }
 
         // Update bursts
@@ -602,21 +617,27 @@
           ctx.restore();
         }
 
-        // Yellow Robotron human hero
+        // Yellow Robotron human hero (scaled up to match Slide 17)
         const p = state.player;
         const blinkOff = p.invulnTimer > 0 && Math.floor(p.invulnTimer * 16) % 2 === 0;
         if (!blinkOff) {
-          drawRobotronHero(ctx, p.x * width, p.y * height, height * 0.098, p.walkPhase, p.facingX);
+          drawRobotronHero(ctx, p.x * width, p.y * height, height * 0.128, p.walkPhase, p.facingX);
         }
       }
 
       return {
         update,
         getProgress() {
-          const destroyed = state.visitEnemiesDestroyed || 0;
+          const rounds = state.visitRoundsCleared || 0;
+          if (rounds >= TARGET_ROUNDS_CLEARED) {
+            return { progress: 1, completed: true };
+          }
+          const initial = Math.max(1, state.roundInitialGrunts || 6);
+          const roundFrac = Math.max(0, Math.min(1, (initial - state.grunts.length) / initial));
+          const progress = Math.min(0.99, (rounds + roundFrac) / TARGET_ROUNDS_CLEARED);
           return {
-            progress: Math.min(1, destroyed / TARGET_ENEMIES_DESTROYED),
-            completed: destroyed >= TARGET_ENEMIES_DESTROYED
+            progress,
+            completed: false
           };
         },
         render,

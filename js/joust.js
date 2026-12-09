@@ -63,9 +63,9 @@
         invulnTimer: 0.9
       },
       enemies: [
-        // 2 blue/brown buzzard riders matching Slide 12
+        // 2 purple/deep-blue buzzard riders matching Slide 16 (left flying, bottom-right standing)
         makeEnemy(0.18, 0.37, 1),
-        makeEnemy(0.75, 0.19, 1)
+        makeEnemy(0.68, 0.78, 1)
       ],
       eggs: [],
       bursts: [],
@@ -138,36 +138,73 @@
 
   function drawRider(ctx, cx, cy, size, facing, isPlayer, wingLift, legPhase, grounded) {
     const f = facing;
-    const bodyColor = isPlayer ? COLORS.goldCity : COLORS.joustBrown;
-    const knightColor = isPlayer ? COLORS.playerLime : COLORS.blueDark;
+    // Updated Slide 16 colors: golden ostrich + yellow knight vs purple buzzard + deep-blue knight
+    const bodyColor = isPlayer ? COLORS.qixGold : COLORS.ghostPurple;
+    const neckColor = COLORS.goldCity; // #FFE599 neck, head & legs
+    const knightColor = isPlayer ? COLORS.playerLime : '#0B5394';
+    const visorColor = isPlayer ? COLORS.white : COLORS.blue4;
+    const lanceColor = '#D9D9D9';
     const rx = size * 0.56;
-    const ry = size * 0.44;
+    const ry = size * 0.42;
 
-    // Legs (animated running when grounded, tucked when flying)
-    if (grounded || isPlayer) {
-      const stride = grounded ? Math.sin(legPhase) * size * 0.16 : 0;
-      const legLen = grounded ? size * 0.45 : size * 0.28;
+    // Legs (visible standing/running when grounded, tucked cleanly when flying like Slide 16)
+    if (grounded) {
+      const stride = Math.sin(legPhase) * size * 0.16;
+      const legLen = size * 0.46;
       ctx.save();
-      ctx.strokeStyle = bodyColor;
+      ctx.strokeStyle = neckColor;
       ctx.lineWidth = Math.max(3, size * 0.11);
-      ctx.lineCap = 'round';
+      ctx.lineCap = 'butt';
       ctx.beginPath();
-      ctx.moveTo(cx - rx * 0.28, cy + ry * 0.7);
-      ctx.lineTo(cx - rx * 0.28 - stride, cy + ry * 0.7 + legLen);
-      ctx.moveTo(cx + rx * 0.28, cy + ry * 0.7);
-      ctx.lineTo(cx + rx * 0.28 + stride, cy + ry * 0.7 + legLen);
+      ctx.moveTo(cx - rx * 0.28, cy + ry * 0.65);
+      ctx.lineTo(cx - rx * 0.28 - stride, cy + ry * 0.65 + legLen);
+      ctx.moveTo(cx + rx * 0.28, cy + ry * 0.65);
+      ctx.lineTo(cx + rx * 0.28 + stride, cy + ry * 0.65 + legLen);
       ctx.stroke();
       ctx.restore();
     }
 
-    // Triangular flapping wing / tail behind mount (matching Slide 12 rtTriangle)
+    // Long angled ostrich/buzzard neck + teardrop bird head/beak (#FFE599 matching Slide 16)
+    const neckBaseX = cx + f * rx * 0.52;
+    const neckBaseY = cy + ry * 0.10;
+    const neckMidX = cx + f * rx * 0.92;
+    const neckMidY = cy - ry * 0.45;
+    const headTipX = cx + f * rx * 1.48;
+    const headTipY = cy - ry * 1.20;
+    ctx.save();
+    ctx.strokeStyle = neckColor;
+    ctx.lineWidth = Math.max(3, size * 0.125);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(neckBaseX, neckBaseY);
+    ctx.lineTo(neckMidX, neckMidY);
+    ctx.lineTo(headTipX, headTipY);
+    ctx.stroke();
+
+    // Bird head & pointed beak
+    drawPolygon(
+      ctx,
+      [
+        [headTipX - f * size * 0.08, headTipY - size * 0.09],
+        [headTipX + f * size * 0.14, headTipY - size * 0.04],
+        [headTipX + f * size * 0.22, headTipY + size * 0.08],
+        [headTipX + f * size * 0.02, headTipY + size * 0.08]
+      ],
+      neckColor,
+      null,
+      0
+    );
+    ctx.restore();
+
+    // Triangular flapping wing / tail behind mount (matching Slide 16 rtTriangle)
     const wingY = cy - ry * (0.25 + wingLift * 0.65);
     drawPolygon(
       ctx,
       [
-        [cx - f * rx * 0.35, cy + ry * 0.15],
-        [cx - f * rx * 1.45, cy + ry * 0.15],
-        [cx - f * rx * 1.45, wingY - ry * 0.9]
+        [cx - f * rx * 0.35, cy + ry * 0.18],
+        [cx - f * rx * 1.48, cy + ry * 0.18],
+        [cx - f * rx * 1.48, wingY - ry * 0.92]
       ],
       bodyColor,
       null,
@@ -182,29 +219,58 @@
 
     // Knight torso oval
     ctx.beginPath();
-    ctx.ellipse(cx + f * rx * 0.08, cy - ry * 0.95, rx * 0.48, ry * 0.95, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx + f * rx * 0.06, cy - ry * 0.85, rx * 0.46, ry * 0.92, 0, 0, Math.PI * 2);
     ctx.fillStyle = knightColor;
     ctx.fill();
 
-    // Knight head circle
+    // Rounded rectangular knight helmet head (matching Slide 16 roundRect)
+    const helmW = rx * 0.92;
+    const helmH = ry * 1.05;
+    const helmX = cx + f * rx * 0.06 - helmW / 2;
+    const helmY = cy - ry * 2.15;
+    const hr = Math.min(helmW, helmH) * 0.24;
     ctx.beginPath();
-    ctx.arc(cx + f * rx * 0.08, cy - ry * 1.85, rx * 0.46, 0, Math.PI * 2);
+    ctx.moveTo(helmX + hr, helmY);
+    ctx.lineTo(helmX + helmW - hr, helmY);
+    ctx.quadraticCurveTo(helmX + helmW, helmY, helmX + helmW, helmY + hr);
+    ctx.lineTo(helmX + helmW, helmY + helmH - hr);
+    ctx.quadraticCurveTo(helmX + helmW, helmY + helmH, helmX + helmW - hr, helmY + helmH);
+    ctx.lineTo(helmX + hr, helmY + helmH);
+    ctx.quadraticCurveTo(helmX, helmY + helmH, helmX, helmY + helmH - hr);
+    ctx.lineTo(helmX, helmY + hr);
+    ctx.quadraticCurveTo(helmX, helmY, helmX + hr, helmY);
+    ctx.closePath();
     ctx.fillStyle = knightColor;
     ctx.fill();
 
-    // Horizontal white lance (#FFFFFF)
-    const lanceY = cy - ry * 1.15;
-    const lanceLen = size * 0.85;
-    const lanceH = Math.max(4, size * 0.14);
+    // Horizontal visor slit on front of knight helmet
+    const visW = helmW * 0.56;
+    const visH = helmH * 0.28;
+    const visX = f >= 0 ? helmX + helmW - visW - helmW * 0.05 : helmX + helmW * 0.05;
+    const visY = helmY + helmH * 0.26;
+    drawPolygon(
+      ctx,
+      [[visX, visY], [visX + visW, visY], [visX + visW, visY + visH], [visX, visY + visH]],
+      visorColor,
+      null,
+      0
+    );
+
+    // Tapered pointed silver-grey lance (#D9D9D9 matching Slide 16 trapezoid spear)
+    const lanceY = cy - ry * 0.92;
+    const lanceStartX = cx - f * rx * 0.06;
+    const lanceLen = size * 1.42;
+    const lanceBaseH = Math.max(4.5, size * 0.16);
+    const lanceTipH = Math.max(1.2, size * 0.025);
     drawPolygon(
       ctx,
       [
-        [cx + f * rx * 0.1, lanceY - lanceH / 2],
-        [cx + f * (rx * 0.1 + lanceLen), lanceY - lanceH / 2],
-        [cx + f * (rx * 0.1 + lanceLen), lanceY + lanceH / 2],
-        [cx + f * rx * 0.1, lanceY + lanceH / 2]
+        [lanceStartX, lanceY - lanceBaseH / 2],
+        [lanceStartX + f * lanceLen, lanceY - lanceTipH / 2],
+        [lanceStartX + f * lanceLen, lanceY + lanceTipH / 2],
+        [lanceStartX, lanceY + lanceBaseH / 2]
       ],
-      COLORS.white,
+      lanceColor,
       null,
       0
     );

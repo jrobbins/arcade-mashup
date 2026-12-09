@@ -7,6 +7,8 @@
     DEFAULT_TRANSITION_DURATION_SEC,
     keys,
     justPressed,
+    codeDown,
+    codeJustPressed,
     sound,
     createHiDPICanvas,
     drawPolygon
@@ -143,13 +145,13 @@
         state.invulnTimer = Math.max(0, state.invulnTimer - dt);
         state.zapperFlashTimer = Math.max(0, state.zapperFlashTimer - dt);
 
-        // Move claw along the rim lanes
-        const desiredDir = (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0);
-        if (justPressed.ArrowLeft) {
+        // Move claw along the rim lanes (Arrow keys or A/D)
+        const desiredDir = ((keys.ArrowRight || codeDown.KeyD) ? 1 : 0) - ((keys.ArrowLeft || codeDown.KeyA) ? 1 : 0);
+        if (justPressed.ArrowLeft || codeJustPressed.KeyA) {
           movePlayer(-1);
           state.moveRepeatDir = -1;
           state.moveRepeatTimer = 0.16;
-        } else if (justPressed.ArrowRight) {
+        } else if (justPressed.ArrowRight || codeJustPressed.KeyD) {
           movePlayer(1);
           state.moveRepeatDir = 1;
           state.moveRepeatTimer = 0.16;
@@ -171,8 +173,8 @@
           sound.beep(760, 0.04, 'square', 0.04);
         }
 
-        // Classic Superzapper on ArrowUp (once per wave)
-        if (justPressed.ArrowUp && state.zapperAvailable) {
+        // Classic Superzapper on ArrowUp or W (once per wave)
+        if ((justPressed.ArrowUp || codeJustPressed.KeyW) && state.zapperAvailable) {
           state.zapperAvailable = false;
           state.zapperFlashTimer = 0.28;
           for (let i = 0; i < state.enemies.length; i++) {

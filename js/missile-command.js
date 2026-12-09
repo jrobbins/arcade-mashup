@@ -16,29 +16,32 @@
   const GROUND_Y = 0.916;
   const GROUND_BAR_H = 0.052;
 
-  // 3 Red trapezoid bases matching Slides 6 (Lunar Lander) and 7 (Missile Command)
+  // 3 Red trapezoid bases matching Slides 8 (Lunar Lander) and 9 (Missile Command)
   const BASES = [
-    { cx: 0.155, topY: 0.822, wTop: 0.052, wBot: 0.080, maxAmmo: 5 },
-    { cx: 0.478, topY: 0.793, wTop: 0.075, wBot: 0.115, maxAmmo: 8 },
-    { cx: 0.822, topY: 0.847, wTop: 0.052, wBot: 0.080, maxAmmo: 5 }
+    { cx: 0.155, topY: 0.822, wTop: 0.052, wBot: 0.080, maxAmmo: 10 },
+    { cx: 0.478, topY: 0.793, wTop: 0.075, wBot: 0.115, maxAmmo: 13 },
+    { cx: 0.822, topY: 0.847, wTop: 0.052, wBot: 0.080, maxAmmo: 9 }
   ];
 
-  // Stacked chevron offsets [ox, oy] relative to each base's (cx, topY)
+  // 3-row stacked chevron offsets [ox, oy] relative to each base's (cx, topY) matching Slide 9
   const BASE_AMMO_SLOTS = [
-    // Left base (5 missiles: 2 top, 3 bottom)
+    // Left base (10 missiles: 3 top, 3 middle, 4 bottom)
     [
-      [-0.011, 0.025], [0.011, 0.025],
-      [-0.021, 0.068], [0.0, 0.068], [0.021, 0.068]
+      [-0.017, 0.008], [0.0, 0.008], [0.017, 0.008],
+      [-0.020, 0.042], [0.0, 0.042], [0.020, 0.042],
+      [-0.027, 0.076], [-0.009, 0.076], [0.009, 0.076], [0.027, 0.076]
     ],
-    // Center base (8 missiles: 3 top, 5 bottom)
+    // Center base (13 missiles: 4 top, 4 middle, 5 bottom)
     [
-      [-0.020, 0.027], [0.0, 0.027], [0.020, 0.027],
-      [-0.036, 0.082], [-0.018, 0.082], [0.0, 0.082], [0.018, 0.082], [0.036, 0.082]
+      [-0.027, 0.006], [-0.009, 0.006], [0.009, 0.006], [0.027, 0.006],
+      [-0.030, 0.048], [-0.010, 0.048], [0.010, 0.048], [0.030, 0.048],
+      [-0.040, 0.092], [-0.020, 0.092], [0.0, 0.092], [0.020, 0.092], [0.040, 0.092]
     ],
-    // Right base (5 missiles: 2 top, 3 bottom)
+    // Right base (9 missiles: 3 top, 3 middle, 3 bottom)
     [
-      [-0.011, 0.022], [0.011, 0.022],
-      [-0.021, 0.056], [0.0, 0.056], [0.021, 0.056]
+      [-0.017, 0.004], [0.0, 0.004], [0.017, 0.004],
+      [-0.020, 0.032], [0.0, 0.032], [0.020, 0.032],
+      [-0.023, 0.058], [0.0, 0.058], [0.023, 0.058]
     ]
   ];
 
@@ -151,10 +154,6 @@
         }
       }
     }
-    // Thin green Rampage ground strip along city base
-    const gh = Math.max(1.5, h * 0.06);
-    ctx.fillStyle = COLORS.tempestWeb;
-    ctx.fillRect(left, bottomY - gh * 0.5, w, gh);
   }
 
   function drawRocketChevron(ctx, cx, cy, w, h) {
@@ -207,8 +206,8 @@
     );
 
     // Stacked yellow missile chevrons on each base (supports one-by-one reveal during transition)
-    const chevW = width * 0.0135;
-    const chevH = height * 0.034;
+    const chevW = width * 0.0125;
+    const chevH = height * 0.028;
     for (let bi = 0; bi < bases.length; bi++) {
       const b = bases[bi];
       const total = Math.min(b.ammo, b.slots.length);
@@ -570,7 +569,7 @@
         getProgress() {
           const ammoLeft = getRemainingAmmo();
           const aliveCities = state.cities.filter((c) => c.alive).length;
-          const ammoProg = 1 - ammoLeft / Math.max(1, state.initialTotalAmmo || 18);
+          const ammoProg = 1 - ammoLeft / Math.max(1, state.initialTotalAmmo || 32);
           const cityProg = Math.min(1, (6 - aliveCities) / 5);
           const completed = ammoLeft <= 0 || aliveCities <= 1;
           return {

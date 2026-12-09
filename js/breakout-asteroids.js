@@ -7,6 +7,7 @@
     DEFAULT_TRANSITION_DURATION_SEC,
     keys,
     justPressed,
+    codeDown,
     sound,
     createHiDPICanvas,
     drawPolygon
@@ -128,8 +129,8 @@
         state.paddlePulse = Math.max(0, state.paddlePulse - dt * 5);
 
         // User paddle movement
-        if (keys.ArrowLeft) state.paddleX -= 0.85 * dt;
-        if (keys.ArrowRight) state.paddleX += 0.85 * dt;
+        if (keys.ArrowLeft || codeDown.KeyA) state.paddleX -= 0.85 * dt;
+        if (keys.ArrowRight || codeDown.KeyD) state.paddleX += 0.85 * dt;
         state.paddleX = Math.max(0.012, Math.min(1 - state.paddleW - 0.012, state.paddleX));
 
         // Update asteroids (wrap horizontally, gently bounce vertically in play zone above paddle)

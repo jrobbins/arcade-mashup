@@ -7,6 +7,7 @@
     DEFAULT_TRANSITION_DURATION_SEC,
     keys,
     justPressed,
+    codeDown,
     sound,
     createHiDPICanvas,
     drawPolygon
@@ -178,8 +179,8 @@
 
         // User moves yellow Breakout paddle
         const paddleSpeed = 0.85;
-        if (keys.ArrowLeft) state.paddleX -= paddleSpeed * dt;
-        if (keys.ArrowRight) state.paddleX += paddleSpeed * dt;
+        if (keys.ArrowLeft || codeDown.KeyA) state.paddleX -= paddleSpeed * dt;
+        if (keys.ArrowRight || codeDown.KeyD) state.paddleX += paddleSpeed * dt;
         state.paddleX = Math.max(0.012, Math.min(1 - state.paddleW - 0.012, state.paddleX));
 
         // March living Space Invaders
