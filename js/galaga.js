@@ -13,11 +13,38 @@
     drawPolygon
   } = window.ArcadeMashup;
 
-  const TARGET_REMAINING_GALAXIANS = 8;
+  const TARGET_DEFEATED_ENEMIES = 20;
   const MAX_PLAYER_SHOTS = 2;
   const PLAYER_Y = 0.90;
   const PLAYER_W = 0.060;
   const PLAYER_H = 0.088;
+
+  // Slide 10 exact 18-slot formation (3 green bosses, 5 red, 5 red, 5 blue) with generous 0.10 x / 0.12 y spacing
+  const FORMATION_SLOTS = (() => {
+    const slots = [];
+    const bossXs = [0.40, 0.50, 0.60];
+    for (let i = 0; i < bossXs.length; i++) {
+      slots.push({ slotIndex: slots.length, row: 0, x: bossXs[i], y: 0.10, tier: 0 });
+    }
+    const rowXs = [0.30, 0.40, 0.50, 0.60, 0.70];
+    const rowSpecs = [
+      { row: 1, y: 0.22, tier: 1 },
+      { row: 2, y: 0.34, tier: 1 },
+      { row: 3, y: 0.46, tier: 2 }
+    ];
+    for (let r = 0; r < rowSpecs.length; r++) {
+      for (let c = 0; c < rowXs.length; c++) {
+        slots.push({
+          slotIndex: slots.length,
+          row: rowSpecs[r].row,
+          x: rowXs[c],
+          y: rowSpecs[r].y,
+          tier: rowSpecs[r].tier
+        });
+      }
+    }
+    return slots;
+  })();
 
   // Slide 5 Galaga tier colors: 0 = Green Boss, 1 = Red Butterfly, 2 = Blue Bee
   const TIER_COLORS = {
@@ -100,9 +127,10 @@
     ]);
   }
 
-  function makeGalagaEnemy(homeX, homeY, tier) {
+  function makeGalagaEnemy(homeX, homeY, tier, slotIndex = -1) {
     const isBoss = tier === 0;
     return {
+      slotIndex,
       homeX,
       homeY,
       x: homeX,
@@ -127,24 +155,8 @@
   }
 
   function createDefaultFormation() {
-    // 18 enemies matching Slide 5: 3 green bosses, 5 red, 5 red, 5 blue
-    const list = [];
-    const bossXs = [0.42, 0.50, 0.58];
-    for (let i = 0; i < bossXs.length; i++) {
-      list.push(makeGalagaEnemy(bossXs[i], 0.10, 0));
-    }
-    const rowXs = [0.36, 0.43, 0.50, 0.57, 0.64];
-    const rowSpecs = [
-      { y: 0.215, tier: 1 },
-      { y: 0.335, tier: 1 },
-      { y: 0.455, tier: 2 }
-    ];
-    for (let r = 0; r < rowSpecs.length; r++) {
-      for (let c = 0; c < rowXs.length; c++) {
-        list.push(makeGalagaEnemy(rowXs[c], rowSpecs[r].y, rowSpecs[r].tier));
-      }
-    }
-    return list;
+    // 18 well-spaced enemies matching Slide 10 (3 green bosses, 5 red, 5 red, 5 blue)
+    return FORMATION_SLOTS.map((s) => makeGalagaEnemy(s.x, s.y, s.tier, s.slotIndex));
   }
 
   function createStars() {
@@ -170,6 +182,8 @@
       playerFireCooldown: 0,
       playerShots: [],
       enemies,
+      reserveCount: 10, // Reinforcements fly into empty slots so 20 can be defeated without overcrowding
+      reinforceCooldown: 1.2,
       initialEnemyCount: enemies.length,
       visitEnemiesEliminated: 0,
       enemyShots: [],
@@ -191,6 +205,7 @@
     PLAYER_W,
     PLAYER_H,
     TIER_COLORS,
+    FORMATION_SLOTS,
     makeGalagaEnemy,
     createDefaultFormation,
     getGalagaShipPolygon,
@@ -212,7 +227,10 @@
         } else {
           state.enemies = createDefaultFormation();
         }
-        state.initialEnemyCount = state.enemies.filter((e) => e.alive).length;
+        const aliveStart = state.enemies.filter((e) => e.alive).length;
+        state.initialEnemyCount = aliveStart;
+        state.reserveCount = Math.max(0, TARGET_DEFEATED_ENEMIES + 8 - aliveStart);
+        state.reinforceCooldown = 1.2;
         state.playerShots = [];
         state.enemyShots = [];
         state.bursts = [];
@@ -221,7 +239,7 @@
         state.playerInvulnTimer = 0.5;
       } else {
         const aliveNow = state.enemies.filter((e) => e.alive).length;
-        if (aliveNow <= TARGET_REMAINING_GALAXIANS) {
+        if (aliveNow < 10) {
           state.enemies = createDefaultFormation();
           state.initialEnemyCount = state.enemies.length;
           state.enemyShots = [];
@@ -229,6 +247,8 @@
         } else {
           state.initialEnemyCount = aliveNow;
         }
+        state.reserveCount = Math.max(0, TARGET_DEFEATED_ENEMIES + 8 - state.initialEnemyCount);
+        state.reinforceCooldown = 1.2;
       }
 
       const surface = createHiDPICanvas(mainEl);
@@ -295,8 +315,31 @@
           sound.beep(840, 0.05, 'square', 0.045);
         }
 
-        // Launch swooping Galaga dive attacks periodically
+        // Fly reserve reinforcements strictly into UNOCCUPIED formation slots (never overlapping!)
         const living = state.enemies.filter((e) => e.alive);
+        state.reinforceCooldown = Math.max(0, (state.reinforceCooldown || 0) - dt);
+        if ((state.reserveCount || 0) > 0 && living.length < 15 && state.reinforceCooldown <= 0) {
+          const occupied = new Set();
+          for (let i = 0; i < living.length; i++) {
+            if (living[i].slotIndex >= 0) occupied.add(living[i].slotIndex);
+          }
+          const freeSlots = FORMATION_SLOTS.filter((s) => !occupied.has(s.slotIndex));
+          if (freeSlots.length > 0) {
+            const toSpawn = Math.min(2, freeSlots.length, state.reserveCount);
+            for (let k = 0; k < toSpawn; k++) {
+              const slot = freeSlots[k];
+              const newbie = makeGalagaEnemy(slot.x, slot.y, slot.tier, slot.slotIndex);
+              newbie.mode = 'returning';
+              newbie.x = k % 2 === 0 ? 0.08 : 0.92;
+              newbie.y = -0.06 - k * 0.06;
+              state.enemies.push(newbie);
+              state.reserveCount -= 1;
+            }
+            state.reinforceCooldown = 1.6;
+          }
+        }
+
+        // Launch swooping Galaga dive attacks periodically
         const activeDivers = living.filter((e) => e.mode !== 'formation').length;
         state.diveCooldown -= dt;
         if (state.diveCooldown <= 0 && activeDivers < 2 && living.length > 0) {
@@ -554,12 +597,10 @@
       return {
         update,
         getProgress() {
-          const alive = state.enemies.filter((e) => e.alive).length;
-          const startAlive = Math.max(TARGET_REMAINING_GALAXIANS + 1, state.initialEnemyCount || 18);
-          const completed = alive <= TARGET_REMAINING_GALAXIANS;
+          const defeated = state.visitEnemiesEliminated || 0;
           return {
-            progress: completed ? 1 : Math.max(0, Math.min(1, (startAlive - alive) / (startAlive - TARGET_REMAINING_GALAXIANS))),
-            completed
+            progress: Math.min(1, defeated / TARGET_DEFEATED_ENEMIES),
+            completed: defeated >= TARGET_DEFEATED_ENEMIES
           };
         },
         render,

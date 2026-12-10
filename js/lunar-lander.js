@@ -128,7 +128,9 @@
     transitionDuration: DEFAULT_TRANSITION_DURATION_SEC,
     stateVarName: 'lunarLanderState',
     GROUND_Y,
+    GROUND_BAR_H,
     BASES,
+    getSurfaceAt,
     drawLunarTerrain,
 
     mount(mainEl, handoff) {

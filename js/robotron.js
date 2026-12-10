@@ -301,13 +301,12 @@
       { x: 0.43, y: 0.85, phase: 3.0 },
       { x: 0.79, y: 0.85, phase: 4.5 }
     ];
+    // Pink civilian located in the lower-left corner (matching Slide 24)
     const humans = [
-      { x: 0.91, y: 0.19, vx: -0.04, vy: 0.03, phase: 0, dirTimer: 1.5 }
+      { x: 0.085, y: 0.845, vx: 0.025, vy: -0.015, phase: 0, dirTimer: 1.5 }
     ];
     return { grunts, electrodes, humans };
   }
-
-  const TARGET_ROUNDS_CLEARED = 2;
 
   function createInitialRobotronState() {
     const wave = createWaveEntities(0.50, 0.48);
@@ -327,8 +326,9 @@
       electrodes: wave.electrodes,
       humans: wave.humans,
       bursts: [],
-      roundInitialGrunts: wave.grunts.length,
-      visitRoundsCleared: 0
+      civilianRescued: false,
+      rescueTimer: 0,
+      initialDistToCivilian: Math.hypot(0.50 - 0.085, 0.48 - 0.845)
     };
   }
 
@@ -350,11 +350,16 @@
       }
       const state = window.robotronState;
 
-      if (handoff || (state.visitRoundsCleared || 0) >= TARGET_ROUNDS_CLEARED || state.grunts.length === 0) {
+      if (handoff || state.civilianRescued || state.humans.length === 0) {
         const fresh = createInitialRobotronState();
         if (handoff) {
           if (typeof handoff.playerX === 'number') fresh.player.x = Math.max(0.05, Math.min(0.95, handoff.playerX));
           if (typeof handoff.playerY === 'number') fresh.player.y = Math.max(0.14, Math.min(0.92, handoff.playerY));
+          // Ensure player does not start already colliding with the lower-left pink civilian
+          if (Math.hypot(fresh.player.x - 0.085, fresh.player.y - 0.845) < 0.22) {
+            fresh.player.x = 0.28;
+            fresh.player.y = 0.72;
+          }
           fresh.player.invulnTimer = 1.0;
           const wave = createWaveEntities(fresh.player.x, fresh.player.y);
           fresh.electrodes = wave.electrodes;
@@ -364,12 +369,12 @@
           } else {
             fresh.grunts = wave.grunts;
           }
-          fresh.roundInitialGrunts = Math.max(1, fresh.grunts.length);
+          fresh.initialDistToCivilian = Math.max(0.15, Math.hypot(fresh.player.x - 0.085, fresh.player.y - 0.845));
         }
         Object.assign(state, fresh);
       } else {
-        state.visitRoundsCleared = 0;
-        state.roundInitialGrunts = Math.max(1, state.grunts.length);
+        state.civilianRescued = false;
+        state.rescueTimer = 0;
       }
 
       const surface = createHiDPICanvas(mainEl);
@@ -519,38 +524,51 @@
           }
         }
 
-        // Update wandering Family Humans (rescue on touch!)
+        // If civilian has been rescued, run brief celebration sparkles & advance cleanly
+        if (state.civilianRescued) {
+          state.rescueTimer = Math.max(0, state.rescueTimer - dt);
+          for (let i = state.bursts.length - 1; i >= 0; i--) {
+            const b = state.bursts[i];
+            b.life -= dt;
+            if (b.life <= 0) state.bursts.splice(i, 1);
+            else { b.x += (b.vx / aspect) * dt; b.y += b.vy * dt; }
+          }
+          return;
+        }
+
+        // Update pink civilian in the lower-left corner (rescue on touch completes the slide!)
         for (let i = state.humans.length - 1; i >= 0; i--) {
           const h = state.humans[i];
           h.phase += dt * 8;
           h.dirTimer -= dt;
           if (h.dirTimer <= 0) {
             const a = Math.random() * Math.PI * 2;
-            h.vx = Math.cos(a) * 0.05;
-            h.vy = Math.sin(a) * 0.05;
-            h.dirTimer = 1.2 + Math.random() * 1.5;
+            h.vx = Math.cos(a) * 0.035;
+            h.vy = Math.sin(a) * 0.035;
+            h.dirTimer = 1.2 + Math.random() * 1.4;
           }
-          h.x = Math.max(0.05, Math.min(0.95, h.x + h.vx * dt));
-          h.y = Math.max(0.14, Math.min(0.92, h.y + h.vy * dt));
+          // Keep civilian gently patrolling near the lower-left corner
+          h.x = Math.max(0.05, Math.min(0.24, h.x + h.vx * dt));
+          h.y = Math.max(0.72, Math.min(0.92, h.y + h.vy * dt));
 
-          if (Math.hypot((p.x - h.x) * aspect, p.y - h.y) < 0.055) {
-            spawnBurst(h.x, h.y, COLORS.humanPink, 8);
+          if (Math.hypot((p.x - h.x) * aspect, p.y - h.y) < 0.062) {
+            spawnBurst(h.x, h.y, COLORS.humanPink, 14);
+            spawnBurst(h.x, h.y, COLORS.playerLime, 8);
             state.humans.splice(i, 1);
-            sound.beep(880, 0.14, 'triangle', 0.055);
+            state.civilianRescued = true;
+            state.rescueTimer = 0.35;
+            sound.beep(660, 0.09, 'triangle', 0.055);
+            sound.beep(990, 0.16, 'triangle', 0.055);
+            break;
           }
         }
 
-        // Round cleared when all Grunts are defeated; complete after 2 cleared rounds
-        if (state.grunts.length === 0 && (state.visitRoundsCleared || 0) < TARGET_ROUNDS_CLEARED) {
-          state.visitRoundsCleared = (state.visitRoundsCleared || 0) + 1;
-          sound.beep(660, 0.14, 'triangle', 0.055);
-          if (state.visitRoundsCleared < TARGET_ROUNDS_CLEARED) {
-            const nextWave = createWaveEntities(p.x, p.y);
-            state.grunts = nextWave.grunts;
-            state.electrodes = nextWave.electrodes;
-            state.humans = nextWave.humans;
-            state.roundInitialGrunts = Math.max(1, nextWave.grunts.length);
-          }
+        // Keep Robotron Grunts active if player clears them before rescuing the civilian
+        if (state.grunts.length === 0 && !state.civilianRescued) {
+          const nextWave = createWaveEntities(p.x, p.y);
+          state.grunts = nextWave.grunts;
+          state.electrodes = nextWave.electrodes;
+          sound.beep(520, 0.10, 'triangle', 0.045);
         }
 
         // Update bursts
@@ -628,15 +646,18 @@
       return {
         update,
         getProgress() {
-          const rounds = state.visitRoundsCleared || 0;
-          if (rounds >= TARGET_ROUNDS_CLEARED) {
+          if (state.civilianRescued) {
+            return { progress: 1, completed: (state.rescueTimer || 0) <= 0 };
+          }
+          const civ = state.humans[0];
+          if (!civ) {
             return { progress: 1, completed: true };
           }
-          const initial = Math.max(1, state.roundInitialGrunts || 6);
-          const roundFrac = Math.max(0, Math.min(1, (initial - state.grunts.length) / initial));
-          const progress = Math.min(0.99, (rounds + roundFrac) / TARGET_ROUNDS_CLEARED);
+          const curDist = Math.hypot(state.player.x - civ.x, state.player.y - civ.y);
+          const initDist = Math.max(0.15, state.initialDistToCivilian || 0.55);
+          const prog = Math.max(0, Math.min(0.92, 1 - curDist / initDist));
           return {
-            progress,
+            progress: prog,
             completed: false
           };
         },

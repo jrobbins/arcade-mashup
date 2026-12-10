@@ -21,7 +21,7 @@
       playerY: 0.28,
       aiX: 0.948,
       aiY: 0.40,
-      ballX: 0.71,
+      ballX: 0.660,
       ballY: 0.445,
       ballR: 0.015,
       ballSpeed: 0.56,
@@ -48,12 +48,32 @@
     transitionDuration: DEFAULT_TRANSITION_DURATION_SEC,
     stateVarName: 'pongState',
 
-    mount(mainEl) {
+    mount(mainEl, handoff) {
       if (!window.pongState) {
         window.pongState = createInitialPongState();
       }
       const state = window.pongState;
       state.visitHits = 0;
+      if (handoff) {
+        if (typeof handoff.ballX === 'number') state.ballX = handoff.ballX;
+        if (typeof handoff.ballY === 'number') state.ballY = handoff.ballY;
+        if (typeof handoff.playerY === 'number') state.playerY = handoff.playerY;
+        if (typeof handoff.aiY === 'number') state.aiY = handoff.aiY;
+        if (typeof handoff.ballVx === 'number' && typeof handoff.ballVy === 'number') {
+          state.ballVx = handoff.ballVx;
+          state.ballVy = handoff.ballVy;
+          state.ballSpeed = typeof handoff.ballSpeed === 'number'
+            ? handoff.ballSpeed
+            : Math.max(0.45, Math.min(1.08, Math.hypot(handoff.ballVx, handoff.ballVy)));
+          state.serveTimer = typeof handoff.serveTimer === 'number' ? handoff.serveTimer : 0;
+        } else {
+          state.ballSpeed = 0.56;
+          state.ballVx = -0.52;
+          state.ballVy = 0.20;
+          state.serveTimer = 0.25;
+        }
+        state.trail = [];
+      }
       const surface = createHiDPICanvas(mainEl);
 
       function resetBall(serveDirection) {

@@ -26,14 +26,15 @@
   ];
 
   const SPAWN_PADS = [
-    { x: 0.435, y: 0.215 },
-    { x: 0.175, y: 0.510 },
-    { x: 0.840, y: 0.302 },
-    { x: 0.490, y: 0.805 }
+    { x: 0.436, y: 0.214, padY: 0.262 },
+    { x: 0.178, y: 0.510, padY: 0.558 },
+    { x: 0.843, y: 0.302, padY: 0.350 },
+    { x: 0.490, y: 0.807, padY: 0.855 }
   ];
 
   const LAVA_Y = 0.905;
   const TARGET_KNIGHTS_DEFEATED = 10;
+  const RESPAWN_RISE_DUR = 0.75;
 
   function makeEnemy(x, y, facing = 1) {
     return {
@@ -60,7 +61,9 @@
         grounded: false,
         wingFlap: 0,
         legPhase: 0,
-        invulnTimer: 0.9
+        invulnTimer: 0.9,
+        respawnTimer: 0,
+        respawnPadY: 0.262
       },
       enemies: [
         // 2 purple/deep-blue buzzard riders matching Slide 16 (left flying, bottom-right standing)
@@ -366,13 +369,25 @@
       function respawnPlayer() {
         const p = state.player;
         spawnBurst(p.x, p.y, COLORS.playerLime, 10);
-        const pad = SPAWN_PADS[Math.floor(Math.random() * SPAWN_PADS.length)];
+        // Pick a spawn pad (preferring one clear of enemy knights)
+        let pad = SPAWN_PADS[Math.floor(Math.random() * SPAWN_PADS.length)];
+        const safePads = SPAWN_PADS.filter((sp) =>
+          state.enemies.every((e) => Math.hypot(e.x - sp.x, e.y - sp.y) > 0.14)
+        );
+        if (safePads.length > 0) {
+          pad = safePads[Math.floor(Math.random() * safePads.length)];
+        }
         p.x = pad.x;
-        p.y = pad.y - 0.04;
+        p.y = pad.padY - 0.048;
         p.vx = 0;
         p.vy = 0;
-        p.invulnTimer = 1.5;
-        sound.beep(150, 0.2, 'sawtooth', 0.05);
+        p.grounded = true;
+        p.wingFlap = 0;
+        p.respawnTimer = RESPAWN_RISE_DUR;
+        p.respawnPadY = pad.padY;
+        p.invulnTimer = RESPAWN_RISE_DUR + 1.2;
+        sound.beep(150, 0.18, 'sawtooth', 0.05);
+        sound.beep(480, 0.16, 'triangle', 0.04);
       }
 
       function update(dt) {
@@ -381,37 +396,45 @@
         p.invulnTimer = Math.max(0, p.invulnTimer - dt);
         p.wingFlap = Math.max(0, p.wingFlap - dt * 5.5);
 
-        // Horizontal acceleration & glide (Arrow keys or A/D)
-        const accel = p.grounded ? 1.15 : 0.72;
-        if (keys.ArrowLeft || codeDown.KeyA) {
-          p.vx -= accel * dt;
-          p.facing = -1;
-        } else if (keys.ArrowRight || codeDown.KeyD) {
-          p.vx += accel * dt;
-          p.facing = 1;
-        } else if (p.grounded) {
-          p.vx *= Math.pow(0.06, dt);
+        if ((p.respawnTimer || 0) > 0) {
+          p.respawnTimer = Math.max(0, p.respawnTimer - dt);
+          p.vx = 0;
+          p.vy = 0;
+          p.grounded = true;
+          p.y = p.respawnPadY - 0.048;
         } else {
-          p.vx *= Math.pow(0.72, dt);
-        }
-        p.vx = Math.max(-0.44, Math.min(0.44, p.vx));
+          // Horizontal acceleration & glide (Arrow keys or A/D)
+          const accel = p.grounded ? 1.15 : 0.72;
+          if (keys.ArrowLeft || codeDown.KeyA) {
+            p.vx -= accel * dt;
+            p.facing = -1;
+          } else if (keys.ArrowRight || codeDown.KeyD) {
+            p.vx += accel * dt;
+            p.facing = 1;
+          } else if (p.grounded) {
+            p.vx *= Math.pow(0.06, dt);
+          } else {
+            p.vx *= Math.pow(0.72, dt);
+          }
+          p.vx = Math.max(-0.44, Math.min(0.44, p.vx));
 
-        // Flap wings on Spacebar, ArrowUp, or W
-        if (justPressed.Space || justPressed.ArrowUp || codeJustPressed.KeyW) {
-          p.vy = Math.max(-0.56, p.vy - 0.38);
-          if (p.vy > -0.28) p.vy = -0.34;
-          p.wingFlap = 1;
-          sound.beep(420, 0.045, 'triangle', 0.04);
-        }
+          // Flap wings on Spacebar, ArrowUp, or W
+          if (justPressed.Space || justPressed.ArrowUp || codeJustPressed.KeyW) {
+            p.vy = Math.max(-0.56, p.vy - 0.38);
+            if (p.vy > -0.28) p.vy = -0.34;
+            p.wingFlap = 1;
+            sound.beep(420, 0.045, 'triangle', 0.04);
+          }
 
-        applyPhysics(p, dt, 0.025, 0.048, 0.055);
-        if (p.grounded && Math.abs(p.vx) > 0.02) {
-          p.legPhase += Math.abs(p.vx) * dt * 32;
-        }
+          applyPhysics(p, dt, 0.025, 0.048, 0.055);
+          if (p.grounded && Math.abs(p.vx) > 0.02) {
+            p.legPhase += Math.abs(p.vx) * dt * 32;
+          }
 
-        // Lava hazard -> infinite lives seamless respawn
-        if (p.y + 0.035 >= LAVA_Y) {
-          respawnPlayer();
+          // Lava hazard -> infinite lives seamless respawn on a pad
+          if (p.y + 0.035 >= LAVA_Y) {
+            respawnPlayer();
+          }
         }
 
         // Update enemy buzzard knights
@@ -442,35 +465,37 @@
             e.vy = -0.42;
           }
 
-          // Lance jousting collision with player
-          const cdx = Math.abs(e.x - p.x);
-          const wrappedDistX = Math.min(cdx, 1 - cdx);
-          const cdy = Math.abs(e.y - p.y);
-          if (wrappedDistX < 0.055 && cdy < 0.078) {
-            if (p.y < e.y - 0.016) {
-              // Player's lance is higher -> defeat enemy into bouncing egg!
-              spawnBurst(e.x, e.y, COLORS.blueDark, 7);
-              state.eggs.push({
-                x: e.x,
-                y: e.y,
-                vx: e.vx * 0.7,
-                vy: -0.22,
-                hatchTimer: 5.5,
-                grounded: false
-              });
-              state.enemies.splice(i, 1);
-              state.visitKnightsDefeated = (state.visitKnightsDefeated || 0) + 1;
-              p.vy = -0.24;
-              sound.beep(660, 0.09, 'square', 0.05);
-            } else if (e.y < p.y - 0.016 && p.invulnTimer <= 0) {
-              // Enemy's lance is higher -> respawn player seamlessly
-              respawnPlayer();
-            } else {
-              // Equal height -> clash & bounce apart!
-              const push = wrappedDx >= 0 ? -0.26 : 0.26;
-              p.vx = push;
-              e.vx = -push;
-              sound.beep(500, 0.05, 'square', 0.04);
+          // Lance jousting collision with player (ignored while player is rising from a spawn pad)
+          if ((p.respawnTimer || 0) <= 0) {
+            const cdx = Math.abs(e.x - p.x);
+            const wrappedDistX = Math.min(cdx, 1 - cdx);
+            const cdy = Math.abs(e.y - p.y);
+            if (wrappedDistX < 0.055 && cdy < 0.078) {
+              if (p.y < e.y - 0.016) {
+                // Player's lance is higher -> defeat enemy into bouncing egg!
+                spawnBurst(e.x, e.y, COLORS.blueDark, 7);
+                state.eggs.push({
+                  x: e.x,
+                  y: e.y,
+                  vx: e.vx * 0.7,
+                  vy: -0.22,
+                  hatchTimer: 5.5,
+                  grounded: false
+                });
+                state.enemies.splice(i, 1);
+                state.visitKnightsDefeated = (state.visitKnightsDefeated || 0) + 1;
+                p.vy = -0.24;
+                sound.beep(660, 0.09, 'square', 0.05);
+              } else if (e.y < p.y - 0.016 && p.invulnTimer <= 0) {
+                // Enemy's lance is higher -> respawn player on a pad rising from 0 height
+                respawnPlayer();
+              } else {
+                // Equal height -> clash & bounce apart!
+                const push = wrappedDx >= 0 ? -0.26 : 0.26;
+                p.vx = push;
+                e.vx = -push;
+                sound.beep(500, 0.05, 'square', 0.04);
+              }
             }
           }
         }
@@ -565,9 +590,23 @@
 
         // Player yellow/cream ostrich knight (#EEFF41 + #FFE599 + white lance)
         const p = state.player;
-        const blinkOff = p.invulnTimer > 0 && Math.floor(p.invulnTimer * 16) % 2 === 0;
-        if (!blinkOff) {
-          drawRider(ctx, p.x * width, p.y * height, riderSize, p.facing, true, p.wingFlap, p.legPhase, p.grounded);
+        if ((p.respawnTimer || 0) > 0) {
+          // Rise up out of the spawn pad surface from 0 height to full height!
+          const riseFrac = Math.max(0, Math.min(1, 1 - p.respawnTimer / RESPAWN_RISE_DUR));
+          const padTopPx = (p.respawnPadY || 0.855) * height;
+          const fullRiderH = riderSize * 1.95;
+          const riseOffsetPx = (1 - riseFrac) * fullRiderH;
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(0, 0, width, padTopPx);
+          ctx.clip();
+          drawRider(ctx, p.x * width, p.y * height + riseOffsetPx, riderSize, p.facing, true, 0, 0, true);
+          ctx.restore();
+        } else {
+          const blinkOff = p.invulnTimer > 0 && Math.floor(p.invulnTimer * 16) % 2 === 0;
+          if (!blinkOff) {
+            drawRider(ctx, p.x * width, p.y * height, riderSize, p.facing, true, p.wingFlap, p.legPhase, p.grounded);
+          }
         }
 
         // Bursts

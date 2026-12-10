@@ -15,29 +15,42 @@
 
   const TWO_PI = Math.PI * 2;
   const SEGMENTS = 12;
-  const MAX_PLAYER_BULLETS = 4;
+  const MAX_PLAYER_BULLETS = 2;
+  const SHIELD_SEGMENT_MAX_HP = 3;
   const CANNON_COLOR = '#E6B8AF';
   const ENEMY_BULLET_COLOR = '#F4CCCC';
   const INNER_COLOR = '#FF0000';
-  const OUTER_COLOR = '#FF9900';
+  const MIDDLE_COLOR = '#FF9900';
+  const OUTER_COLOR = '#4A86E8';
 
   function createShieldRings() {
     return [
       {
-        radius: 0.145,
+        radius: 0.138,
         color: INNER_COLOR,
+        decoColor: '#FF0000',
         angle: 0,
-        rotSpeed: 0.55, // clockwise
-        // Each shield section requires 2 shots to destroy (hp: 2 -> 1 -> 0)
-        segments: new Array(SEGMENTS).fill(2),
+        rotSpeed: 1.35, // clockwise (fast)
+        // Each shield section requires 3 shots to destroy (hp: 3 -> 2 -> 1 -> 0)
+        segments: new Array(SEGMENTS).fill(SHIELD_SEGMENT_MAX_HP),
         regenTimer: 0
       },
       {
-        radius: 0.220,
-        color: OUTER_COLOR,
+        radius: 0.188,
+        color: MIDDLE_COLOR,
+        decoColor: '#FF8700',
         angle: Math.PI / SEGMENTS,
-        rotSpeed: -0.42, // counterclockwise
-        segments: new Array(SEGMENTS).fill(2),
+        rotSpeed: 0.62, // clockwise (medium)
+        segments: new Array(SEGMENTS).fill(SHIELD_SEGMENT_MAX_HP),
+        regenTimer: 0
+      },
+      {
+        radius: 0.240,
+        color: OUTER_COLOR,
+        decoColor: '#006AFF',
+        angle: (Math.PI * 2) / (SEGMENTS * 3),
+        rotSpeed: 0.22, // clockwise (slow)
+        segments: new Array(SEGMENTS).fill(SHIELD_SEGMENT_MAX_HP),
         regenTimer: 0
       }
     ];
@@ -55,25 +68,28 @@
     ctx.save();
     ctx.globalAlpha = alpha;
 
-    // Constant decorative semi-transparent red (#FF0000) and orange (#FF8700) shield ring backgrounds (20% opacity)
-    // Remains constant even when shield segments are damaged or destroyed (matching Slide 7)
-    const decoRings = [
-      { radius: rings[0] ? rings[0].radius : 0.145, color: '#FF0000' },
-      { radius: rings[1] ? rings[1].radius : 0.220, color: '#FF8700' }
+    // Constant decorative semi-transparent red (#FF0000), orange (#FF8700), and blue (#006AFF)
+    // shield ring backgrounds (20% opacity) — remain constant even if all segments are destroyed
+    const defaultDeco = [
+      { radius: 0.138, color: '#FF0000' },
+      { radius: 0.188, color: '#FF8700' },
+      { radius: 0.240, color: '#006AFF' }
     ];
-    for (let di = 0; di < decoRings.length; di++) {
-      const dr = decoRings[di];
+    for (let di = 0; di < defaultDeco.length; di++) {
+      const rObj = rings[di];
+      const rad = rObj ? rObj.radius : defaultDeco[di].radius;
+      const col = (rObj && rObj.decoColor) ? rObj.decoColor : defaultDeco[di].color;
       ctx.save();
       ctx.globalAlpha = alpha * 0.20;
-      ctx.strokeStyle = dr.color;
-      ctx.lineWidth = Math.max(12, height * 0.052);
+      ctx.strokeStyle = col;
+      ctx.lineWidth = Math.max(10, height * 0.044);
       ctx.beginPath();
-      ctx.arc(cx, cy, dr.radius * height, 0, TWO_PI);
+      ctx.arc(cx, cy, rad * height, 0, TWO_PI);
       ctx.stroke();
       ctx.restore();
     }
 
-    // 2 concentric 12-segment polygonal shield rings (inner red CW, outer orange CCW)
+    // 3 concentric 12-segment polygonal shield rings (inner red, middle orange, outer blue; all rotating CW)
     for (let ri = 0; ri < rings.length; ri++) {
       const ring = rings[ri];
       const rPx = ring.radius * height;
@@ -87,29 +103,45 @@
         if (hp <= 0) continue;
         const a0 = ring.angle + s * step + 0.035;
         const a1 = ring.angle + (s + 1) * step - 0.035;
-        if (hp >= 2) {
-          // Full-strength intact shield segment
+        if (hp >= 3) {
+          // Full-strength intact shield segment (3 hits remaining)
           ctx.save();
           ctx.strokeStyle = ring.color;
-          ctx.lineWidth = Math.max(3, height * 0.0065);
+          ctx.lineWidth = Math.max(3, height * 0.0068);
           ctx.beginPath();
           ctx.moveTo(cx + Math.cos(a0) * rPx, cy + Math.sin(a0) * rPx);
           ctx.lineTo(cx + Math.cos(a1) * rPx, cy + Math.sin(a1) * rPx);
           ctx.stroke();
           ctx.restore();
-        } else {
-          // Damaged segment (1 hit remaining): thinner notched/cracked double-dash so damage is unmistakable
+        } else if (hp === 2) {
+          // Lightly cracked segment (2 hits remaining): center hairline notch
           const aMid = (a0 + a1) * 0.5;
-          const gap = (a1 - a0) * 0.16;
+          const gap = (a1 - a0) * 0.10;
           ctx.save();
           ctx.strokeStyle = ring.color;
-          ctx.globalAlpha = alpha * 0.72;
-          ctx.lineWidth = Math.max(1.8, height * 0.0038);
+          ctx.globalAlpha = alpha * 0.84;
+          ctx.lineWidth = Math.max(2.3, height * 0.0048);
           ctx.beginPath();
           ctx.moveTo(cx + Math.cos(a0) * rPx, cy + Math.sin(a0) * rPx);
           ctx.lineTo(cx + Math.cos(aMid - gap) * rPx, cy + Math.sin(aMid - gap) * rPx);
           ctx.moveTo(cx + Math.cos(aMid + gap) * rPx, cy + Math.sin(aMid + gap) * rPx);
           ctx.lineTo(cx + Math.cos(a1) * rPx, cy + Math.sin(a1) * rPx);
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          // Heavily damaged segment (1 hit remaining): thin 3-fragment dashes about to break
+          const span = a1 - a0;
+          ctx.save();
+          ctx.strokeStyle = ring.color;
+          ctx.globalAlpha = alpha * 0.62;
+          ctx.lineWidth = Math.max(1.6, height * 0.0032);
+          ctx.beginPath();
+          for (let d = 0; d < 3; d++) {
+            const da0 = a0 + (d * span) / 3 + span * 0.04;
+            const da1 = a0 + ((d + 1) * span) / 3 - span * 0.09;
+            ctx.moveTo(cx + Math.cos(da0) * rPx, cy + Math.sin(da0) * rPx);
+            ctx.lineTo(cx + Math.cos(da1) * rPx, cy + Math.sin(da1) * rPx);
+          }
           ctx.stroke();
           ctx.restore();
         }
@@ -217,6 +249,7 @@
     SEGMENTS,
     CANNON_COLOR,
     INNER_COLOR,
+    MIDDLE_COLOR,
     OUTER_COLOR,
     createShieldRings,
     getSegmentIndexAtAngle,
@@ -239,9 +272,10 @@
           fresh.ship.angle = handoff.ship.angle;
           fresh.cannon.angle = Math.atan2(fresh.ship.y - 0.5, fresh.ship.x - 0.5);
         }
-        if (handoff && Array.isArray(handoff.ringAngles) && handoff.ringAngles.length === 2) {
-          fresh.rings[0].angle = handoff.ringAngles[0];
-          fresh.rings[1].angle = handoff.ringAngles[1];
+        if (handoff && Array.isArray(handoff.ringAngles)) {
+          for (let ri = 0; ri < Math.min(fresh.rings.length, handoff.ringAngles.length); ri++) {
+            fresh.rings[ri].angle = handoff.ringAngles[ri];
+          }
         }
         Object.assign(state, fresh);
       }
@@ -329,7 +363,7 @@
         ship.x = wrap(ship.x + ship.vx * dt);
         ship.y = wrap(ship.y + ship.vy * dt);
 
-        // Fire bullets (Spacebar, limited to 4 active bullets at a time)
+        // Fire bullets (Spacebar, limited to 2 active bullets at a time)
         if ((justPressed.Space || keys.Space) && state.fireCooldown <= 0 && state.bullets.length < MAX_PLAYER_BULLETS) {
           const noseDist = 0.032;
           const bSpeed = 0.94;
@@ -344,14 +378,14 @@
           sound.beep(780, 0.05, 'square', 0.04);
         }
 
-        // Rotate 2 shield layers (inner CW, outer CCW); gently regenerate only if an entire layer is cleared
+        // Rotate 3 shield layers clockwise at different speeds; gently regenerate only if an entire layer is cleared
         for (let ri = 0; ri < state.rings.length; ri++) {
           const ring = state.rings[ri];
           ring.angle = (ring.angle + ring.rotSpeed * dt + TWO_PI) % TWO_PI;
           if (ring.segments.every((seg) => (Number(seg) || 0) <= 0)) {
             ring.regenTimer += dt;
             if (ring.regenTimer >= 2.6) {
-              ring.segments.fill(2);
+              ring.segments.fill(SHIELD_SEGMENT_MAX_HP);
               ring.regenTimer = 0;
               sound.beep(320, 0.12, 'triangle', 0.04);
             }
@@ -367,13 +401,12 @@
         const maxTurn = 1.65 * dt;
         cannon.angle += Math.max(-maxTurn, Math.min(maxTurn, angleDiff));
 
-        // Enemy cannon can ONLY fire through gaps in BOTH shield layers, and fires only ONE bullet at a time!
+        // Enemy cannon can ONLY fire through gaps in ALL 3 shield layers, and fires only ONE bullet at a time!
         cannon.fireCooldown = Math.max(0, cannon.fireCooldown - dt);
-        const innerSegIdx = getSegmentIndexAtAngle(state.rings[0], cannon.angle);
-        const outerSegIdx = getSegmentIndexAtAngle(state.rings[1], cannon.angle);
-        const clearLineOfFire =
-          (Number(state.rings[0].segments[innerSegIdx]) || 0) <= 0 &&
-          (Number(state.rings[1].segments[outerSegIdx]) || 0) <= 0;
+        const clearLineOfFire = state.rings.every((ring) => {
+          const segIdx = getSegmentIndexAtAngle(ring, cannon.angle);
+          return (Number(ring.segments[segIdx]) || 0) <= 0;
+        });
 
         if (clearLineOfFire && cannon.fireCooldown <= 0 && state.enemyShots.length === 0) {
           const shotSpd = 0.44;
@@ -424,18 +457,19 @@
 
           for (let ri = state.rings.length - 1; ri >= 0; ri--) {
             const ring = state.rings[ri];
-            if (Math.abs(distC - ring.radius) <= 0.022) {
+            if (Math.abs(distC - ring.radius) <= 0.020) {
               const sIdx = getSegmentIndexAtAngle(ring, angC);
               const hp = Number(ring.segments[sIdx]) || 0;
               if (hp > 0) {
                 ring.segments[sIdx] = hp - 1;
+                const pitchShift = (state.rings.length - 1 - ri) * 80;
                 if (hp - 1 <= 0) {
                   spawnSparks(b.x, b.y, ring.color, 9);
-                  sound.beep(ri === 1 ? 460 : 580, 0.07, 'square', 0.048);
+                  sound.beep(420 + pitchShift, 0.07, 'square', 0.048);
                 } else {
                   // First hit weakens/cracks the segment
                   spawnSparks(b.x, b.y, COLORS.white, 5);
-                  sound.beep(ri === 1 ? 340 : 410, 0.045, 'triangle', 0.04);
+                  sound.beep(310 + pitchShift * 0.7, 0.045, 'triangle', 0.04);
                 }
                 consumed = true;
                 break;
@@ -508,7 +542,7 @@
         ctx.fillStyle = COLORS.bgMain;
         ctx.fillRect(0, 0, width, height);
 
-        // Star Castle 2-layer 12-segment shields & center cannon
+        // Star Castle 3-layer 12-segment shields & center cannon
         drawStarCastle(ctx, width, height, state.rings, state.cannon, 1);
 
         // Spiky, undulating cluster-of-lines enemy bullet (#F4CCCC matching Slide 7) that grows slightly as it moves
@@ -548,7 +582,7 @@
           ctx.restore();
         }
 
-        // Player yellow bullets (#EEFF41, max 4)
+        // Player yellow bullets (#EEFF41, max 2)
         const bulletR = Math.max(3.5, height * 0.009);
         for (let i = 0; i < state.bullets.length; i++) {
           const b = state.bullets[i];
@@ -575,14 +609,23 @@
           if (!state.cannon.alive) {
             return { progress: 1, completed: state.winTimer <= 0 };
           }
-          const outerBroken = state.rings[1].segments.filter((s) => (Number(s) || 0) <= 0).length;
-          const innerBroken = state.rings[0].segments.filter((s) => (Number(s) || 0) <= 0).length;
-          const outerDamaged = state.rings[1].segments.filter((s) => (Number(s) || 0) === 1).length;
-          const innerDamaged = state.rings[0].segments.filter((s) => (Number(s) || 0) === 1).length;
-          const outerProg = outerBroken > 0 ? 0.30 + Math.min(0.15, (outerBroken - 1) * 0.03) : outerDamaged > 0 ? 0.14 : 0;
-          const innerProg = innerBroken > 0 ? 0.35 + Math.min(0.15, (innerBroken - 1) * 0.03) : innerDamaged > 0 ? 0.16 : 0;
+          let totalProg = 0;
+          const ringWeight = 0.30;
+          for (let ri = 0; ri < state.rings.length; ri++) {
+            const segs = state.rings[ri].segments;
+            const broken = segs.filter((s) => (Number(s) || 0) <= 0).length;
+            const damaged = segs.filter((s) => {
+              const v = Number(s) || 0;
+              return v > 0 && v < SHIELD_SEGMENT_MAX_HP;
+            }).length;
+            if (broken > 0) {
+              totalProg += ringWeight * 0.70 + Math.min(ringWeight * 0.30, (broken - 1) * 0.025);
+            } else if (damaged > 0) {
+              totalProg += ringWeight * 0.35;
+            }
+          }
           return {
-            progress: Math.min(0.92, outerProg + innerProg),
+            progress: Math.min(0.92, totalProg),
             completed: false
           };
         },

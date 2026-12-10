@@ -29,6 +29,433 @@
   }
 
   // =========================================================================
+  // 0a. Cutscene 1 -> Cutscene 2 (1.0s)
+  // - Shift Cutscene 1 upward as Cutscene 2 enters from bottom (camera pan down)
+  // =========================================================================
+  transitions['cutscene-1->cutscene-2'] = {
+    duration: DEFAULT_TRANSITION_DURATION_SEC,
+
+    prepare() {
+      const c1 = slides.cutscene1;
+      const c2 = slides.cutscene2;
+      const render = (ctx, width, height, progress, eased) => {
+        ctx.fillStyle = COLORS.bgMain;
+        ctx.fillRect(0, 0, width, height);
+        c1.drawCutscene1(ctx, width, height, 1, -eased * height);
+        c2.drawCutscene2(ctx, width, height, 0, 0, (1 - eased) * height);
+      };
+      return { handoff: null, render };
+    }
+  };
+
+  // =========================================================================
+  // 0b. Cutscene 2 -> Cutscene 3 (1.0s)
+  // - Shift Cutscene 2 left as Cutscene 3 enters from right (camera pan right)
+  // =========================================================================
+  transitions['cutscene-2->cutscene-3'] = {
+    duration: DEFAULT_TRANSITION_DURATION_SEC,
+
+    prepare() {
+      const c2 = slides.cutscene2;
+      const c3 = slides.cutscene3;
+      const render = (ctx, width, height, progress, eased) => {
+        ctx.fillStyle = COLORS.bgMain;
+        ctx.fillRect(0, 0, width, height);
+        c2.drawCutscene2(ctx, width, height, 1.0, -eased * width, 0);
+        c3.drawCutscene3(ctx, width, height, 0, (1 - eased) * width, 0);
+      };
+      return { handoff: null, render };
+    }
+  };
+
+  // =========================================================================
+  // 0c. Cutscene 3 -> Cutscene 4 (1.0s)
+  // - Shift Cutscene 3 downward as Cutscene 4 enters from top (camera pan up)
+  // =========================================================================
+  transitions['cutscene-3->cutscene-4'] = {
+    duration: DEFAULT_TRANSITION_DURATION_SEC,
+
+    prepare() {
+      const c3 = slides.cutscene3;
+      const c4 = slides.cutscene4;
+      const render = (ctx, width, height, progress, eased) => {
+        ctx.fillStyle = COLORS.bgMain;
+        ctx.fillRect(0, 0, width, height);
+        c3.drawCutscene3(ctx, width, height, 1, 0, eased * height);
+        c4.drawCutscene4(ctx, width, height, 0, -(1 - eased) * height, false);
+      };
+      return { handoff: null, render };
+    }
+  };
+
+  // =========================================================================
+  // 0d. Cutscene 4 -> Pinball (1.0s)
+  // - Shift Start button downward off the bottom of the screen
+  // - Move the white circle from its resting spot behind the Start button
+  //   along the invisible arc path into Pinball's shooting lane
+  // - Fade in the Pinball playfield (walls, bumpers, targets, flippers, plunger)
+  // =========================================================================
+  transitions['cutscene-4->pinball'] = {
+    duration: DEFAULT_TRANSITION_DURATION_SEC,
+
+    prepare() {
+      const c4 = slides.cutscene4;
+      const pb = slides.pinball;
+      const previewState = window.pinballState
+        ? {
+            ...window.pinballState,
+            plungerCompress: 0,
+            leftAngle: pb.LEFT_REST_ANGLE,
+            rightAngle: pb.RIGHT_REST_ANGLE
+          }
+        : pb.createInitialPinballState();
+
+      const handoff = { fromCutscene4: true };
+
+      const render = (ctx, width, height, progress, eased) => {
+        ctx.fillStyle = COLORS.bgMain;
+        ctx.fillRect(0, 0, width, height);
+
+        // 1. Fade in Pinball environment & resting flippers
+        if (eased > 0.01) {
+          pb.drawPinballEnvironment(ctx, width, height, previewState, eased);
+          ctx.save();
+          ctx.globalAlpha = eased;
+          const lenPx = pb.FLIPPER_LEN_H * height;
+          const rBasePx = pb.FLIPPER_R_BASE_H * height;
+          const rTipPx = pb.FLIPPER_R_TIP_H * height;
+          pb.drawFlipper(
+            ctx,
+            pb.LEFT_FLIPPER_PIVOT.x * width,
+            pb.LEFT_FLIPPER_PIVOT.y * height,
+            pb.LEFT_REST_ANGLE,
+            lenPx,
+            rBasePx,
+            rTipPx,
+            COLORS.playerLime
+          );
+          pb.drawFlipper(
+            ctx,
+            pb.RIGHT_FLIPPER_PIVOT.x * width,
+            pb.RIGHT_FLIPPER_PIVOT.y * height,
+            pb.RIGHT_REST_ANGLE,
+            lenPx,
+            rBasePx,
+            rTipPx,
+            COLORS.playerLime
+          );
+          ctx.restore();
+        }
+
+        // 2. White ball moves along the invisible arc path into Pinball's shooting lane
+        const ballPos = c4.getBallArcPos(eased);
+        pb.drawPinballBall(ctx, ballPos.x * width, ballPos.y * height, pb.BALL_RADIUS_NORM * height);
+
+        // 3. Red plastic Start button shifts downward off the bottom of the screen
+        c4.drawStartButton(ctx, width, height, 0, eased * height * 0.92);
+      };
+
+      return { handoff, render };
+    }
+  };
+
+  // =========================================================================
+  // 0e. Pinball -> Pong (1.0s)
+  // Simultaneously:
+  // - Move left flipper to left edge, rotate vertical, morph into yellow Pong paddle
+  // - Move right flipper to right edge, rotate vertical, shift color to blue Pong paddle
+  // - Reduce ball size to Pong ball while keeping its direction and speed
+  // - Fade out all other pinball elements (and fade in Pong center dashed line)
+  // =========================================================================
+  function lerpRgbColor(r0, g0, b0, r1, g1, b1, t) {
+    const r = Math.round(lerp(r0, r1, t));
+    const g = Math.round(lerp(g0, g1, t));
+    const b = Math.round(lerp(b0, b1, t));
+    return `rgb(${r}, ${g}, ${b})`;
+  }
+
+  function drawMorphingFlipperPaddle(
+    ctx,
+    cx,
+    cy,
+    angle,
+    lenPx,
+    rBasePx,
+    rTipPx,
+    paddleLenPx,
+    paddleThickPx,
+    morphT,
+    fillColor,
+    dotAlpha
+  ) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
+
+    // Along local +x axis: flipper runs from -totalHalfLen to +totalHalfLen
+    const halfBase = lerp(rBasePx, paddleThickPx / 2, morphT);
+    const halfTip = lerp(rTipPx, paddleThickPx / 2, morphT);
+
+    // At morphT = 0: rounded semicircular capsule caps (radius = halfBase / halfTip)
+    // At morphT = 1: crisp rectangular Pong paddle corners (corner radius -> 0)
+    const capRound = 1 - morphT;
+    const leftCap = halfBase * capRound;
+    const rightCap = halfTip * capRound;
+
+    // For a clean exact rectangle at morphT = 1, keep total length = paddleLenPx
+    const totalHalfLen = lerp(lenPx / 2 + (rBasePx + rTipPx) / 2, paddleLenPx / 2, morphT);
+    const xL = -totalHalfLen;
+    const xR = totalHalfLen;
+    const rL = Math.min(leftCap, totalHalfLen * 0.48);
+    const rR = Math.min(rightCap, totalHalfLen * 0.48);
+
+    ctx.beginPath();
+    if (morphT >= 0.995) {
+      ctx.rect(xL, -halfBase, xR - xL, halfBase * 2);
+    } else {
+      ctx.moveTo(xL + rL, -halfBase);
+      ctx.lineTo(xR - rR, -halfTip);
+      ctx.quadraticCurveTo(xR, -halfTip, xR, -halfTip + rR);
+      ctx.lineTo(xR, halfTip - rR);
+      ctx.quadraticCurveTo(xR, halfTip, xR - rR, halfTip);
+      ctx.lineTo(xL + rL, halfBase);
+      ctx.quadraticCurveTo(xL, halfBase, xL, halfBase - rL);
+      ctx.lineTo(xL, -halfBase + rL);
+      ctx.quadraticCurveTo(xL, -halfBase, xL + rL, -halfBase);
+      ctx.closePath();
+    }
+    ctx.fillStyle = fillColor;
+    ctx.fill();
+    ctx.strokeStyle = COLORS.strokeDark;
+    ctx.lineWidth = lerp(1.4, 1.0, morphT);
+    ctx.stroke();
+
+    // Orange pivot dot fades out as flipper becomes Pong paddle
+    if (dotAlpha > 0.01) {
+      ctx.save();
+      ctx.globalAlpha *= dotAlpha;
+      const dotX = lerp(-lenPx / 2, xL + halfBase, morphT);
+      ctx.beginPath();
+      ctx.arc(dotX, 0, rBasePx * 0.62 * (1 - morphT * 0.35), 0, Math.PI * 2);
+      ctx.fillStyle = '#FFA726';
+      ctx.fill();
+      ctx.strokeStyle = COLORS.strokeDark;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  transitions['pinball->pong'] = {
+    duration: DEFAULT_TRANSITION_DURATION_SEC,
+
+    prepare(fromEntry, toDef, size) {
+      const pb = slides.pinball;
+      const pinball = window.pinballState || pb.createInitialPinballState();
+      const dur = DEFAULT_TRANSITION_DURATION_SEC;
+
+      const W = size.width;
+      const H = size.height;
+      const aspect = W / H;
+
+      // Capture Pinball snapshot for fading background elements
+      const envSnapshot = {
+        plungerCompress: pinball.plungerCompress || 0,
+        bumpers: (pinball.bumpers || []).map((b) => ({ x: b.x, y: b.y, pulse: b.pulse || 0 })),
+        targetGroups: (pinball.targetGroups || []).map((g) => ({
+          resetTimer: g.resetTimer || 0,
+          targets: g.targets.map((t) => ({ ...t }))
+        }))
+      };
+
+      const leftAngle0 = typeof pinball.leftAngle === 'number' ? pinball.leftAngle : pb.LEFT_REST_ANGLE;
+      const rightAngle0 = typeof pinball.rightAngle === 'number' ? pinball.rightAngle : pb.RIGHT_REST_ANGLE;
+
+      // Pong paddle targets (matching js/pong.js)
+      const pongPaddleW = 0.0185;
+      const pongPaddleH = 0.20;
+      const pongPlayerX = 0.033;
+      const pongPlayerY = (window.pongState && typeof window.pongState.playerY === 'number') ? window.pongState.playerY : 0.28;
+      const pongAiX = 0.948;
+      const pongAiY = (window.pongState && typeof window.pongState.aiY === 'number') ? window.pongState.aiY : 0.40;
+
+      // Starting flipper geometric centers in normalized playfield space
+      const halfLenX_L = (Math.cos(leftAngle0) * pb.FLIPPER_LEN_H * 0.5) / aspect;
+      const halfLenY_L = Math.sin(leftAngle0) * pb.FLIPPER_LEN_H * 0.5;
+      const leftCx0 = pb.LEFT_FLIPPER_PIVOT.x + halfLenX_L;
+      const leftCy0 = pb.LEFT_FLIPPER_PIVOT.y + halfLenY_L;
+
+      const halfLenX_R = (Math.cos(rightAngle0) * pb.FLIPPER_LEN_H * 0.5) / aspect;
+      const halfLenY_R = Math.sin(rightAngle0) * pb.FLIPPER_LEN_H * 0.5;
+      const rightCx0 = pb.RIGHT_FLIPPER_PIVOT.x + halfLenX_R;
+      const rightCy0 = pb.RIGHT_FLIPPER_PIVOT.y + halfLenY_R;
+
+      const leftCx1 = pongPlayerX + pongPaddleW / 2;
+      const leftCy1 = pongPlayerY + pongPaddleH / 2;
+      const rightCx1 = pongAiX + pongPaddleW / 2;
+      const rightCy1 = pongAiY + pongPaddleH / 2;
+
+      // Preserve ball's current direction while smoothly reducing its speed into Pong!
+      let vx = typeof pinball.ballVx === 'number' ? pinball.ballVx : -0.52;
+      let vy = typeof pinball.ballVy === 'number' ? pinball.ballVy : -0.22;
+      let startSpeed = Math.hypot(vx, vy);
+      if (startSpeed < 0.08) {
+        // Fallback only if user skipped while ball was stationary on plunger
+        vx = -0.52;
+        vy = -0.20;
+        startSpeed = Math.hypot(vx, vy);
+      }
+      // Avoid pure vertical lockup in Pong while preserving travel direction
+      let dirX = vx / startSpeed;
+      let dirY = vy / startSpeed;
+      if (Math.abs(dirX) < 0.26) {
+        const signX = dirX < 0 ? -1 : 1;
+        const signY = dirY < 0 ? -1 : 1;
+        dirX = signX * 0.34;
+        dirY = signY * Math.sqrt(Math.max(0.04, 1 - dirX * dirX));
+      }
+      const clampedStartSpeed = clamp(startSpeed, 0.56, 1.35);
+      const reducedTargetSpeed = clamp(Math.min(clampedStartSpeed * 0.55, 0.50), 0.42, 0.52);
+
+      // Pre-simulate ball motion along preserved direction while smoothly reducing speed
+      // (bouncing cleanly off playfield bounds so it arrives smoothly inside Pong!)
+      const STEPS = 120;
+      const stepDt = dur / STEPS;
+      const samples = new Array(STEPS + 1);
+      let bx = clamp(pinball.ballX, 0.08, 0.92);
+      let by = clamp(pinball.ballY, 0.08, 0.92);
+      let curDirX = dirX;
+      let curDirY = dirY;
+      const r0 = pb.BALL_RADIUS_NORM;
+      const r1 = 0.015;
+
+      samples[0] = { x: bx, y: by, r: r0, vx: curDirX * clampedStartSpeed, vy: curDirY * clampedStartSpeed };
+      for (let i = 1; i <= STEPS; i++) {
+        const f = i / STEPS;
+        const curSpd = lerp(clampedStartSpeed, reducedTargetSpeed, f);
+        const rY = lerp(r0, r1, f);
+        const rX = rY / aspect;
+        bx += curDirX * curSpd * stepDt;
+        by += curDirY * curSpd * stepDt;
+
+        if (by - rY < 0.01) {
+          by = 0.01 + rY;
+          curDirY = Math.abs(curDirY);
+        } else if (by + rY > 0.99) {
+          by = 0.99 - rY;
+          curDirY = -Math.abs(curDirY);
+        }
+        if (bx - rX < pongPlayerX + pongPaddleW + 0.008) {
+          bx = pongPlayerX + pongPaddleW + 0.008 + rX;
+          curDirX = Math.abs(curDirX);
+        } else if (bx + rX > pongAiX - 0.008) {
+          bx = pongAiX - 0.008 - rX;
+          curDirX = -Math.abs(curDirX);
+        }
+        samples[i] = { x: bx, y: by, r: rY, vx: curDirX * curSpd, vy: curDirY * curSpd };
+      }
+
+      const finalSample = samples[STEPS];
+      const handoff = {
+        ballX: finalSample.x,
+        ballY: finalSample.y,
+        ballVx: finalSample.vx,
+        ballVy: finalSample.vy,
+        ballSpeed: reducedTargetSpeed,
+        playerY: pongPlayerY,
+        aiY: pongAiY,
+        serveTimer: 0
+      };
+
+      const render = (ctx, width, height, progress, eased) => {
+        ctx.fillStyle = COLORS.bgMain;
+        ctx.fillRect(0, 0, width, height);
+
+        // 1. Fade out all other pinball elements (green walls, bumpers, targets, plunger)
+        const envAlpha = Math.max(0, 1 - eased);
+        if (envAlpha > 0.005) {
+          pb.drawPinballEnvironment(ctx, width, height, envSnapshot, envAlpha);
+        }
+
+        // 2. Fade in Pong vertical dashed center divider line
+        if (eased > 0.01) {
+          ctx.save();
+          ctx.globalAlpha = eased;
+          ctx.strokeStyle = COLORS.accentTeal;
+          ctx.lineWidth = Math.max(2, width * 0.0022);
+          ctx.setLineDash([height * 0.022, height * 0.018]);
+          ctx.beginPath();
+          ctx.moveTo(width * 0.464, 0);
+          ctx.lineTo(width * 0.464, height);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // 3. Morph left flipper -> left vertical yellow Pong paddle
+        const lenPx = pb.FLIPPER_LEN_H * height;
+        const rBasePx = pb.FLIPPER_R_BASE_H * height;
+        const rTipPx = pb.FLIPPER_R_TIP_H * height;
+        const paddleLenPx = pongPaddleH * height;
+        const paddleThickPx = pongPaddleW * width;
+        const dotAlpha = Math.max(0, 1 - eased * 1.35);
+
+        const lCx = lerp(leftCx0, leftCx1, eased) * width;
+        const lCy = lerp(leftCy0, leftCy1, eased) * height;
+        const lAngle = lerp(leftAngle0, Math.PI / 2, eased);
+        const lColor = lerpRgbColor(238, 255, 65, 255, 255, 0, eased); // #EEFF41 -> #FFFF00
+        drawMorphingFlipperPaddle(
+          ctx,
+          lCx,
+          lCy,
+          lAngle,
+          lenPx,
+          rBasePx,
+          rTipPx,
+          paddleLenPx,
+          paddleThickPx,
+          eased,
+          lColor,
+          dotAlpha
+        );
+
+        // 4. Morph right flipper -> right vertical blue Pong paddle
+        const rCx = lerp(rightCx0, rightCx1, eased) * width;
+        const rCy = lerp(rightCy0, rightCy1, eased) * height;
+        const rAngle = lerp(rightAngle0, Math.PI / 2, eased);
+        const rColor = lerpRgbColor(238, 255, 65, 66, 133, 244, eased); // #EEFF41 -> #4285F4
+        drawMorphingFlipperPaddle(
+          ctx,
+          rCx,
+          rCy,
+          rAngle,
+          lenPx,
+          rBasePx,
+          rTipPx,
+          paddleLenPx,
+          paddleThickPx,
+          eased,
+          rColor,
+          dotAlpha
+        );
+
+        // 5. White ball shrinks smoothly to Pong ball size while keeping its direction & speed
+        const fIdx = clamp(progress, 0, 1) * STEPS;
+        const i0 = Math.min(STEPS, Math.floor(fIdx));
+        const i1 = Math.min(STEPS, i0 + 1);
+        const frac = fIdx - i0;
+        const bxNow = lerp(samples[i0].x, samples[i1].x, frac);
+        const byNow = lerp(samples[i0].y, samples[i1].y, frac);
+        const brNow = lerp(r0, r1, eased) * height;
+        pb.drawPinballBall(ctx, bxNow * width, byNow * height, brNow);
+      };
+
+      return { handoff, render };
+    }
+  };
+
+  // =========================================================================
   // 1. Pong -> Breakout (0.5s)
   // - Rotate board 90 deg CCW so player's left paddle moves to bottom
   // - Rotate ball velocity 90 deg CCW for Breakout's initial velocity
@@ -406,8 +833,10 @@
       const playerCx = clamp(siState.playerX + siState.playerW / 2, 0.05, 0.95);
       const startPlayerCy = siState.playerY + siState.playerH / 2;
 
-      // Group surviving invaders by row into centered Galaga formation slots
+      // Map surviving Space Invaders cleanly into Galaga's 18 non-overlapping formation slots
+      // (3 top green bosses, 5 red, 5 red, 5 blue). Extra invaders beyond 18 fade out smoothly.
       const morphPairs = [];
+      const fadingExtras = [];
       let targetEnemies;
       if (invadersSnap.length > 0) {
         const byRow = [[], [], [], []];
@@ -415,32 +844,41 @@
           const r = clamp(invadersSnap[i].row, 0, 3);
           byRow[r].push(invadersSnap[i]);
         }
-        // Sort each row left-to-right for clean non-crossing morph paths
         for (let r = 0; r < 4; r++) {
           byRow[r].sort((a, b) => a.x - b.x);
         }
-        // Ensure at least a couple of top-row green Bosses exist if row 0 was already cleared
-        const hasTopRow = byRow[0].length > 0;
-        const rowYs = [0.10, 0.215, 0.335, 0.455];
-        const rowTiers = [0, 1, 1, 2];
-        targetEnemies = [];
-        let promotedCount = 0;
 
+        const slotsByRow = [[], [], [], []];
+        for (let i = 0; i < gal.FORMATION_SLOTS.length; i++) {
+          const s = gal.FORMATION_SLOTS[i];
+          slotsByRow[s.row].push(s);
+        }
+
+        targetEnemies = [];
         for (let r = 0; r < 4; r++) {
           const list = byRow[r];
+          const rowSlots = slotsByRow[r];
           if (list.length === 0) continue;
-          const spacing = Math.min(0.072, 0.68 / Math.max(1, list.length));
-          const startX = 0.5 - ((list.length - 1) * spacing) / 2;
-          for (let c = 0; c < list.length; c++) {
-            const inv = list[c];
-            let tier = rowTiers[r];
-            if (!hasTopRow && promotedCount < 3 && r === byRow.findIndex((arr) => arr.length > 0)) {
-              tier = 0;
-              promotedCount++;
-            }
-            const homeX = clamp(startX + c * spacing, 0.14, 0.86);
-            const homeY = rowYs[r];
-            const enemy = gal.makeGalagaEnemy(homeX, homeY, tier);
+          const cap = Math.min(list.length, rowSlots.length);
+          // Pick `cap` evenly spaced invaders from this row to morph into the centered slots
+          const pickedIndices = new Set();
+          for (let k = 0; k < cap; k++) {
+            const idx = cap === 1
+              ? Math.floor(list.length / 2)
+              : Math.round((k * (list.length - 1)) / (cap - 1));
+            pickedIndices.add(idx);
+          }
+          const picked = [];
+          for (let i = 0; i < list.length; i++) {
+            if (pickedIndices.has(i)) picked.push(list[i]);
+            else fadingExtras.push(list[i]);
+          }
+          // Center picked invaders within rowSlots
+          const slotOffset = Math.floor((rowSlots.length - picked.length) / 2);
+          for (let k = 0; k < picked.length; k++) {
+            const inv = picked[k];
+            const slot = rowSlots[slotOffset + k];
+            const enemy = gal.makeGalagaEnemy(slot.x, slot.y, slot.tier, slot.slotIndex);
             targetEnemies.push(enemy);
             morphPairs.push({ inv, enemy });
           }
@@ -458,7 +896,7 @@
         ctx.fillStyle = COLORS.bgMain;
         ctx.fillRect(0, 0, width, height);
 
-        // 1. Fade out the 4 Space Invaders defensive barriers
+        // 1. Fade out the 4 Space Invaders defensive barriers and any extra invaders beyond 18 slots
         const fadeOut = Math.max(0, 1 - eased);
         if (fadeOut > 0.005) {
           ctx.save();
@@ -474,6 +912,18 @@
                 ctx.fillRect(b.x * width + c * cellW - 0.3, b.y * height + r * cellH - 0.3, cellW + 0.6, cellH + 0.6);
               }
             }
+          }
+          for (let i = 0; i < fadingExtras.length; i++) {
+            const inv = fadingExtras[i];
+            const pts = si.getInvaderPolygon(
+              inv.row,
+              siState.animFrame || 0,
+              inv.x * width,
+              inv.y * height,
+              inv.w * width,
+              inv.h * height
+            );
+            drawPolygon(ctx, pts, inv.color, COLORS.strokeDark, 1);
           }
           ctx.restore();
         }
@@ -797,10 +1247,9 @@
         angle: Math.atan2(targetY - 0.5, targetX - 0.5),
         alive: true
       };
-      const endRingAngles = [
-        (previewRings[0].angle + previewRings[0].rotSpeed * DEFAULT_TRANSITION_DURATION_SEC + Math.PI * 2) % (Math.PI * 2),
-        (previewRings[1].angle + previewRings[1].rotSpeed * DEFAULT_TRANSITION_DURATION_SEC + Math.PI * 2) % (Math.PI * 2)
-      ];
+      const endRingAngles = previewRings.map(
+        (r) => (r.angle + r.rotSpeed * DEFAULT_TRANSITION_DURATION_SEC + Math.PI * 2) % (Math.PI * 2)
+      );
 
       const handoff = {
         ship: {
@@ -845,7 +1294,7 @@
           ctx.restore();
         }
 
-        // 2. Fade in the rotating Star Castle (2 layers of 12 segments + center cannon)
+        // 2. Fade in the rotating Star Castle (3 layers of 12 segments + center cannon)
         if (eased > 0.01) {
           const animRings = previewRings.map((r) => ({
             ...r,
@@ -869,17 +1318,18 @@
   };
 
   // =========================================================================
-  // 4b. Star Castle -> Lunar Lander (1.0s)
-  // - Drive the player's ship to the upper-left area facing right with a
-  //   small rightward velocity
-  // - Slide the Lunar Lander ground upward from the bottom
+  // 4b. Star Castle -> Defender (1.0s)
+  // - Drive the player's ship to the left or right of the screen facing
+  //   horizontally toward the centerline of the screen
+  // - Slide Defender's red jagged mountain ground upward from the bottom
+  // - Fade out Star Castle shields/cannon and fade in Defender enemies
   // =========================================================================
-  transitions['star-castle->lunar-lander'] = {
+  transitions['star-castle->defender'] = {
     duration: DEFAULT_TRANSITION_DURATION_SEC,
 
     prepare() {
       const sc = slides.starCastle;
-      const ll = slides.lunarLander;
+      const df = slides.defender;
       const scState = window.starCastleState || {
         ship: { x: 0.14, y: 0.72, vx: 0, vy: 0, angle: -Math.PI / 4 },
         rings: sc.createShieldRings(),
@@ -892,31 +1342,25 @@
       const cannonSnap = { ...scState.cannon };
       const bulletsSnap = (scState.bullets || []).map((b) => ({ ...b }));
 
-      // Target upper-left position facing right (angle = 0) with small rightward velocity
-      const targetX = 0.14;
-      const targetY = 0.15;
-      const targetVx = 0.065;
-      const targetVy = 0;
-      const targetAngle = 0;
+      // Drive ship to left side facing right OR right side facing left toward centerline
+      const onLeft = (ship0.x || 0.14) <= 0.5;
+      const facing = onLeft ? 1 : -1;
+      const targetX = onLeft ? 0.14 : 0.86;
+      const targetY = 0.39;
+      const targetAngle = onLeft ? 0 : Math.PI;
 
       const deltaAngle = Math.atan2(
         Math.sin(targetAngle - ship0.angle),
         Math.cos(targetAngle - ship0.angle)
       );
 
-      const D = DEFAULT_TRANSITION_DURATION_SEC;
-      const m0x = (ship0.vx || 0) * D;
-      const m0y = (ship0.vy || 0) * D;
-      const m1x = targetVx * D;
-      const m1y = targetVy * D;
+      const previewState = df.createInitialDefenderState(facing, targetX, targetY);
 
       const handoff = {
         ship: {
           x: targetX,
           y: targetY,
-          vx: targetVx,
-          vy: targetVy,
-          angle: targetAngle
+          facing
         }
       };
 
@@ -941,11 +1385,168 @@
           ctx.restore();
         }
 
-        // 2. Slide Lunar Lander's red ground bar + 3 red trapezoid pads upward from bottom
-        const groundOffsetY = (1 - eased) * height * 0.28;
-        ll.drawLunarTerrain(ctx, width, height, groundOffsetY);
+        // 2. Slide Defender's red jagged mountain terrain upward from bottom
+        const groundOffsetY = (1 - eased) * height * 0.34;
+        df.drawDefenderTerrain(ctx, width, height, previewState.cameraX, groundOffsetY, 1);
 
-        // 3. Drive player ship along cubic Hermite curve to upper-left facing right with small rightward velocity
+        // 3. Fade in initial visible Defender enemies
+        if (eased > 0.01) {
+          ctx.save();
+          ctx.globalAlpha = eased;
+          for (let i = 0; i < previewState.enemies.length; i++) {
+            const en = previewState.enemies[i];
+            const scrX = df.worldToScreenX(en.worldX, previewState.cameraX);
+            if (scrX < -0.1 || scrX > 1.1) continue;
+            df.drawDefenderEnemy(ctx, scrX * width, en.y * height, height, en.phase + progress * 3, en.isMutant);
+          }
+          ctx.restore();
+        }
+
+        // 4. Drive player ship smoothly to left/right edge facing horizontally toward center
+        const sx = lerp(ship0.x, targetX, eased) * width;
+        const sy = lerp(ship0.y, targetY, eased) * height;
+        const angle = ship0.angle + deltaAngle * eased;
+        df.drawDefenderShip(ctx, width, height, sx, sy, angle, progress < 0.88, progress * 36);
+      };
+
+      return { handoff, render };
+    }
+  };
+
+  // =========================================================================
+  // 4c. Defender -> Lunar Lander (1.0s)
+  // Simultaneously:
+  // - Morph visible Defender red jagged mountains into Lunar Lander red ground + 3 pads
+  // - Fade out any remaining Defender enemies/shots/lasers
+  // - Move player ship to top-left with small rightward velocity OR top-right
+  //   with small leftward velocity (starting state for Lunar Lander)
+  // =========================================================================
+  transitions['defender->lunar-lander'] = {
+    duration: DEFAULT_TRANSITION_DURATION_SEC,
+
+    prepare() {
+      const df = slides.defender;
+      const ll = slides.lunarLander;
+      const dfState = window.defenderState || df.createInitialDefenderState();
+
+      const camX = dfState.cameraX || 0;
+      const shipX0 = clamp(df.getShipScreenX(dfState), 0.05, 0.95);
+      const shipY0 = clamp(dfState.ship ? dfState.ship.y : 0.39, 0.06, 0.90);
+      const facing0 = (dfState.ship && dfState.ship.facing < 0) ? -1 : 1;
+      const angle0 = facing0 > 0 ? 0 : Math.PI;
+      const vx0 = (dfState.ship && typeof dfState.ship.vx === 'number') ? dfState.ship.vx * 0.35 : 0;
+      const vy0 = (dfState.ship && typeof dfState.ship.vy === 'number') ? dfState.ship.vy * 0.35 : 0;
+
+      const enemiesSnap = (dfState.enemies || []).map((e) => ({
+        scrX: df.worldToScreenX(e.worldX, camX),
+        y: e.y,
+        phase: e.phase,
+        isMutant: e.isMutant
+      }));
+      const shotsSnap = (dfState.enemyShots || []).map((s) => ({
+        scrX: df.worldToScreenX(s.worldX, camX),
+        y: s.y
+      }));
+      const lasersSnap = (dfState.lasers || []).map((l) => ({
+        scrX: df.worldToScreenX(l.worldX, camX),
+        y: l.y,
+        dir: l.dir,
+        len: l.len
+      }));
+
+      // Top-left with small rightward velocity OR top-right with small leftward velocity
+      const goLeft = shipX0 <= 0.5;
+      const targetX = goLeft ? 0.14 : 0.86;
+      const targetY = 0.15;
+      const targetVx = goLeft ? 0.065 : -0.065;
+      const targetVy = 0;
+      const targetAngle = goLeft ? 0 : Math.PI;
+
+      const deltaAngle = Math.atan2(
+        Math.sin(targetAngle - angle0),
+        Math.cos(targetAngle - angle0)
+      );
+
+      const D = DEFAULT_TRANSITION_DURATION_SEC;
+      const m0x = vx0 * D;
+      const m0y = vy0 * D;
+      const m1x = targetVx * D;
+      const m1y = targetVy * D;
+
+      // Pre-sample visible Defender mountain profile vs Lunar Lander terrain profile across 80 points
+      const SAMPLES = 80;
+      const defY = new Array(SAMPLES + 1);
+      const lunY = new Array(SAMPLES + 1);
+      for (let i = 0; i <= SAMPLES; i++) {
+        const f = i / SAMPLES;
+        const nxDef = f;
+        const nxLun = 0.01 + f * 0.98;
+        defY[i] = df.terrainHeightAtWorldX(camX + nxDef);
+        lunY[i] = ll.getSurfaceAt(nxLun).y;
+      }
+
+      const handoff = {
+        ship: {
+          x: targetX,
+          y: targetY,
+          vx: targetVx,
+          vy: targetVy,
+          angle: targetAngle
+        }
+      };
+
+      const render = (ctx, width, height, progress, eased) => {
+        ctx.fillStyle = COLORS.bgMain;
+        ctx.fillRect(0, 0, width, height);
+
+        // 1. Morph visible Defender jagged mountains into Lunar Lander red ground + 3 trapezoid pads
+        const xMin = lerp(0.0, 0.01, eased);
+        const xMax = lerp(1.0, 0.99, eased);
+        const botY = lerp(1.005, ll.GROUND_Y + ll.GROUND_BAR_H, eased) * height;
+        const pts = [];
+        for (let i = 0; i <= SAMPLES; i++) {
+          const f = i / SAMPLES;
+          const x = lerp(xMin, xMax, f) * width;
+          const y = lerp(defY[i], lunY[i], eased) * height;
+          pts.push([x, y]);
+        }
+        pts.push([xMax * width, botY]);
+        pts.push([xMin * width, botY]);
+        const rCol = Math.round(lerp(255, 204, eased)); // #FF0000 -> #CC0000
+        drawPolygon(ctx, pts, `rgb(${rCol}, 0, 0)`, null, 0);
+
+        // 2. Fade out any remaining Defender enemies, plasma shots, and lasers
+        const fadeOut = Math.max(0, 1 - eased);
+        if (fadeOut > 0.01) {
+          ctx.save();
+          ctx.globalAlpha = fadeOut;
+          for (let i = 0; i < enemiesSnap.length; i++) {
+            const en = enemiesSnap[i];
+            if (en.scrX < -0.10 || en.scrX > 1.10) continue;
+            df.drawDefenderEnemy(ctx, en.scrX * width, en.y * height, height, en.phase, en.isMutant);
+          }
+          const shotR = Math.max(3.5, height * 0.008);
+          for (let i = 0; i < shotsSnap.length; i++) {
+            const s = shotsSnap[i];
+            if (s.scrX < -0.05 || s.scrX > 1.05) continue;
+            const sx = s.scrX * width;
+            const sy = s.y * height;
+            drawPolygon(ctx, [[sx, sy - shotR], [sx + shotR, sy], [sx, sy + shotR], [sx - shotR, sy]], COLORS.ghostOrange, COLORS.white, 1);
+          }
+          ctx.strokeStyle = COLORS.playerLime;
+          ctx.lineWidth = Math.max(3, height * 0.0055);
+          ctx.lineCap = 'round';
+          for (let i = 0; i < lasersSnap.length; i++) {
+            const lz = lasersSnap[i];
+            ctx.beginPath();
+            ctx.moveTo(lz.scrX * width, lz.y * height);
+            ctx.lineTo((lz.scrX + lz.dir * lz.len) * width, lz.y * height);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        // 3. Drive player ship along smooth cubic Hermite curve to top-left (+vx) or top-right (-vx)
         const t = progress;
         const t2 = t * t;
         const t3 = t2 * t;
@@ -954,40 +1555,10 @@
         const h01 = -2 * t3 + 3 * t2;
         const h11 = t3 - t2;
 
-        const sx = (h00 * ship0.x + h10 * m0x + h01 * targetX + h11 * m1x) * width;
-        const sy = (h00 * ship0.y + h10 * m0y + h01 * targetY + h11 * m1y) * height;
-        const angle = ship0.angle + deltaAngle * eased;
-        const len = height * 0.038;
-        const cos = Math.cos(angle);
-        const sin = Math.sin(angle);
-        const toWorld = (lx, ly) => [sx + lx * cos - ly * sin, sy + lx * sin + ly * cos];
-
-        // Thruster flame while driving into upper-left
-        const flameLen = len * (0.45 + 0.3 * Math.sin(progress * 36));
-        drawPolygon(
-          ctx,
-          [
-            toWorld(-len * 0.45, -len * 0.22),
-            toWorld(-len * 0.45 - flameLen, 0),
-            toWorld(-len * 0.45, len * 0.22)
-          ],
-          COLORS.cream,
-          COLORS.playerLime,
-          1
-        );
-
-        drawPolygon(
-          ctx,
-          [
-            toWorld(len, 0),
-            toWorld(-len * 0.85, -len * 0.62),
-            toWorld(-len * 0.42, 0),
-            toWorld(-len * 0.85, len * 0.62)
-          ],
-          COLORS.playerLime,
-          COLORS.strokeDark,
-          1
-        );
+        const sx = (h00 * shipX0 + h10 * m0x + h01 * targetX + h11 * m1x) * width;
+        const sy = (h00 * shipY0 + h10 * m0y + h01 * targetY + h11 * m1y) * height;
+        const angle = angle0 + deltaAngle * eased;
+        df.drawDefenderShip(ctx, width, height, sx, sy, angle, true, progress * 36);
       };
 
       return { handoff, render };
@@ -2244,16 +2815,8 @@
       const pStartNx = (layout.offsetX + pmState.pacman.x * layout.cell) / W;
       const pStartNy = (layout.offsetY + pmState.pacman.y * layout.cell) / H;
 
-      // Pick closest safe Frogger row (3..8: median, road, or bottom grass; lowest dot row snaps right to row 8!)
-      let bestRow = 8;
-      let bestRowDist = Infinity;
-      for (let r = 3; r <= 8; r++) {
-        const d = Math.abs(fr.ROW_CENTERS[r] - pStartNy);
-        if (d < bestRowDist) {
-          bestRowDist = d;
-          bestRow = r;
-        }
-      }
+      // Keep frog as close as possible to Pac-Man's horizontal location, placed in bottom safe grass row (row 8)
+      const bestRow = 8;
       const frogTargetX = clamp(pStartNx, 0.06, 0.94);
       const frogTargetY = fr.ROW_CENTERS[bestRow];
 
@@ -2470,50 +3033,55 @@
   };
 
   // =========================================================================
-  // 14. Joust -> Robotron: 2048 (1.0s)
-  // - Morph player's Joust knight into Robotron character at same position
-  // - Fade out Joust board and morph remaining enemy knights into Robotron enemies
+  // 14a. Joust -> Wizard of Wor (1.0s)
+  // - Morph player's Joust knight into Wizard of Wor astronaut keeping position
+  // - Fade out Joust board, fade in Wizard of Wor green maze, and morph
+  //   remaining Joust enemy knights into Wizard of Wor blue Burwor monsters
   // =========================================================================
-  transitions['joust->robotron'] = {
+  transitions['joust->wizard-of-wor'] = {
     duration: DEFAULT_TRANSITION_DURATION_SEC,
 
     prepare() {
       const js = slides.joust;
-      const rob = slides.robotron;
-      const robShared = window.ArcadeMashup.robotronShared;
+      const wow = slides.wizardOfWor;
       const jState = window.joustState || {
-        player: { x: 0.5, y: 0.48, facing: 1 },
+        player: { x: 0.5, y: 0.48, facing: -1 },
         enemies: []
       };
 
       const pStartX = jState.player.x;
       const pStartY = jState.player.y;
-      const targetPlayerX = clamp(pStartX, 0.06, 0.94);
-      const targetPlayerY = clamp(pStartY, 0.16, 0.90);
+      const pCell = wow.nearestOpenCell(pStartX, pStartY);
+      const pTarget = wow.cellToNorm(pCell.col, pCell.row);
+      const pFacing = jState.player.facing < 0 ? -1 : 1;
 
-      // Morph remaining Joust enemy knights directly into Robotron Grunts (ensuring safe distance from player)
+      // Morph remaining Joust enemy knights directly into Wizard of Wor blue Burwor monsters
       const enemiesSnap = (jState.enemies || []).map((e) => ({ ...e }));
-      const morphedGrunts = enemiesSnap.map((e) => {
-        let gx = clamp(e.x, 0.06, 0.94);
-        let gy = clamp(e.y, 0.16, 0.90);
-        if (Math.hypot(gx - targetPlayerX, gy - targetPlayerY) < 0.18) {
-          gx = (targetPlayerX + 0.35) % 0.88 + 0.06;
+      const usedCells = new Set([`${pCell.col},${pCell.row}`]);
+      const morphedMonsters = enemiesSnap.map((e, idx) => {
+        let cell = wow.nearestOpenCell(e.x, e.y);
+        if (Math.hypot(cell.col - pCell.col, cell.row - pCell.row) < 1.8 || usedCells.has(`${cell.col},${cell.row}`)) {
+          cell = { col: (pCell.col + 3 + idx * 2) % wow.COLS, row: (pCell.row + 2 + idx) % wow.ROWS };
         }
+        usedCells.add(`${cell.col},${cell.row}`);
+        const targetPos = wow.cellToNorm(cell.col, cell.row);
         return {
           startX: e.x,
           startY: e.y,
           facing: e.facing || 1,
-          x: gx,
-          y: gy,
-          speed: 0.075 + Math.random() * 0.03,
-          stepPhase: Math.random() * 6
+          col: cell.col,
+          row: cell.row,
+          targetX: targetPos.x,
+          targetY: targetPos.y,
+          kind: 'burwor'
         };
       });
 
       const handoff = {
-        playerX: targetPlayerX,
-        playerY: targetPlayerY,
-        grunts: morphedGrunts.map((g) => ({ x: g.x, y: g.y, speed: g.speed, stepPhase: g.stepPhase }))
+        playerX: pTarget.x,
+        playerY: pTarget.y,
+        facing: pFacing,
+        enemies: morphedMonsters.map((m) => ({ col: m.col, row: m.row, kind: m.kind }))
       };
 
       const render = (ctx, width, height, progress, eased) => {
@@ -2535,6 +3103,102 @@
           ctx.restore();
         }
 
+        // 2. Fade in Wizard of Wor green dungeon maze
+        if (eased > 0.01) {
+          wow.drawMaze(ctx, width, height, eased);
+        }
+
+        // 3. Morph remaining Joust enemy knights into blue Burwor monsters
+        const riderSize = height * 0.085;
+        const monsterSize = height * 0.132;
+        for (let i = 0; i < morphedMonsters.length; i++) {
+          const m = morphedMonsters[i];
+          const mx = lerp(m.startX, m.targetX, eased) * width;
+          const my = lerp(m.startY, m.targetY, eased) * height;
+          if (fadeOut > 0.01) {
+            ctx.save();
+            ctx.globalAlpha = fadeOut;
+            js.drawRider(ctx, mx, my, riderSize, m.facing, false, Math.sin(progress * 12) * 0.5 + 0.5, 0, false);
+            ctx.restore();
+          }
+          if (eased > 0.05) {
+            ctx.save();
+            ctx.globalAlpha = eased;
+            wow.drawWorMonster(ctx, mx, my, monsterSize, COLORS.blue1, m.facing, progress * 8, 1);
+            ctx.restore();
+          }
+        }
+
+        // 4. Morph player's yellow Joust knight into yellow Wizard of Wor astronaut
+        const px = lerp(pStartX, pTarget.x, eased) * width;
+        const py = lerp(pStartY, pTarget.y, eased) * height;
+        if (fadeOut > 0.01) {
+          ctx.save();
+          ctx.globalAlpha = fadeOut;
+          js.drawRider(ctx, px, py, riderSize, pFacing, true, Math.sin(progress * 12) * 0.5 + 0.5, 0, false);
+          ctx.restore();
+        }
+        if (eased > 0.05) {
+          ctx.save();
+          ctx.globalAlpha = eased;
+          wow.drawAstronaut(ctx, px, py, height * 0.138, pFacing, progress * 10, pFacing < 0 ? 'left' : 'right');
+          ctx.restore();
+        }
+      };
+
+      return { handoff, render };
+    }
+  };
+
+  // =========================================================================
+  // 14b. Wizard of Wor -> Robotron: 2048 (1.0s)
+  // - Morph player's astronaut into Robotron character keeping position
+  // - Fade out Wizard of Wor dungeon maze & remaining enemies
+  // =========================================================================
+  transitions['wizard-of-wor->robotron'] = {
+    duration: DEFAULT_TRANSITION_DURATION_SEC,
+
+    prepare() {
+      const wow = slides.wizardOfWor;
+      const robShared = window.ArcadeMashup.robotronShared;
+      const wState = window.wizardOfWorState || wow.createInitialWizardOfWorState();
+
+      const pPos = wow.gridToNorm(wState.player.gx, wState.player.gy);
+      const pStartX = pPos.x;
+      const pStartY = pPos.y;
+      const pFacing = wState.player.facing < 0 ? -1 : 1;
+      const targetPlayerX = clamp(pStartX, 0.06, 0.94);
+      const targetPlayerY = clamp(pStartY, 0.16, 0.90);
+
+      const enemiesSnap = (wState.enemies || []).map((e) => {
+        const ep = wow.gridToNorm(e.gx, e.gy);
+        return { x: ep.x, y: ep.y, color: e.color, facing: e.facing, animPhase: e.animPhase, stealthAlpha: e.stealthAlpha };
+      });
+
+      const handoff = {
+        playerX: targetPlayerX,
+        playerY: targetPlayerY
+      };
+
+      const render = (ctx, width, height, progress, eased) => {
+        ctx.fillStyle = COLORS.bgMain;
+        ctx.fillRect(0, 0, width, height);
+
+        const fadeOut = Math.max(0, 1 - eased);
+
+        // 1. Fade out Wizard of Wor dungeon maze & any remaining monsters
+        if (fadeOut > 0.01) {
+          wow.drawMaze(ctx, width, height, fadeOut);
+          ctx.save();
+          ctx.globalAlpha = fadeOut;
+          const monsterSize = height * 0.132;
+          for (let i = 0; i < enemiesSnap.length; i++) {
+            const en = enemiesSnap[i];
+            wow.drawWorMonster(ctx, en.x * width, en.y * height, monsterSize, en.color, en.facing, en.animPhase, en.stealthAlpha);
+          }
+          ctx.restore();
+        }
+
         // 2. Fade in Robotron banner
         if (eased > 0.05) {
           ctx.save();
@@ -2543,40 +3207,19 @@
           ctx.restore();
         }
 
-        // 3. Morph remaining Joust enemy knights into Robotron red Grunts!
-        const riderSize = height * 0.085;
-        const gruntH = height * 0.115;
-        for (let i = 0; i < morphedGrunts.length; i++) {
-          const g = morphedGrunts[i];
-          const gx = lerp(g.startX, g.x, eased) * width;
-          const gy = lerp(g.startY, g.y, eased) * height;
-          if (fadeOut > 0.01) {
-            ctx.save();
-            ctx.globalAlpha = fadeOut;
-            js.drawRider(ctx, gx, gy, riderSize, g.facing, false, Math.sin(progress * 12) * 0.5 + 0.5, 0, false);
-            ctx.restore();
-          }
-          if (eased > 0.05) {
-            ctx.save();
-            ctx.globalAlpha = eased;
-            rob.drawGrunt(ctx, gx, gy, gruntH, progress * 10);
-            ctx.restore();
-          }
-        }
-
-        // 4. Morph player's yellow Joust knight into yellow Robotron human keeping position!
+        // 3. Morph player's yellow astronaut into yellow Robotron character keeping position!
         const px = lerp(pStartX, targetPlayerX, eased) * width;
         const py = lerp(pStartY, targetPlayerY, eased) * height;
         if (fadeOut > 0.01) {
           ctx.save();
           ctx.globalAlpha = fadeOut;
-          js.drawRider(ctx, px, py, riderSize, jState.player.facing || 1, true, Math.sin(progress * 12) * 0.5 + 0.5, 0, false);
+          wow.drawAstronaut(ctx, px, py, height * 0.138, pFacing, progress * 10, pFacing < 0 ? 'left' : 'right');
           ctx.restore();
         }
         if (eased > 0.05) {
           ctx.save();
           ctx.globalAlpha = eased;
-          robShared.drawRobotronHero(ctx, px, py, height * 0.128, progress * 12, jState.player.facing || 1);
+          robShared.drawRobotronHero(ctx, px, py, height * 0.128, progress * 12, pFacing);
           ctx.restore();
         }
       };
