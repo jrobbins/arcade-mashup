@@ -45,19 +45,31 @@
   const H_WALL_SET = new Set(H_WALL_COORDS.map(([r, c]) => `${r},${c}`));
   const V_WALL_SET = new Set(V_WALL_COORDS.map(([r, c]) => `${r},${c}`));
 
-  // Exact Slide 23 yellow astronaut body polygon (facing left in source, normalized 0..1)
-  const ASTRONAUT_BODY_PTS = [
-    [0.464, 0.984], [0.268, 0.984], [0.264, 0.901], [0.372, 0.914],
-    [0.552, 0.687], [0.586, 0.593], [0.494, 0.584], [0.427, 0.547],
+  // Exact Slide 23 yellow astronaut upper body polygon (helmet, backpack, torso, arms — legs drawn articulated!)
+  const ASTRONAUT_UPPER_PTS = [
+    [0.586, 0.620], [0.494, 0.584], [0.427, 0.547],
     [0.385, 0.506], [0.251, 0.498], [0.213, 0.490], [0.130, 0.486],
     [0.121, 0.494], [0.000, 0.490], [0.113, 0.461], [0.431, 0.444],
     [0.548, 0.407], [0.573, 0.329], [0.527, 0.280], [0.469, 0.235],
     [0.464, 0.136], [0.494, 0.045], [0.594, 0.000], [0.728, 0.000],
     [0.816, 0.066], [0.808, 0.169], [0.745, 0.239], [0.762, 0.346],
     [0.854, 0.329], [0.900, 0.255], [1.000, 0.288], [0.925, 0.420],
-    [0.929, 0.584], [0.854, 0.630], [0.774, 0.523], [0.745, 0.638],
-    [0.799, 0.708], [0.854, 0.996], [0.636, 1.000], [0.632, 0.942],
-    [0.757, 0.914], [0.699, 0.753], [0.611, 0.757]
+    [0.929, 0.584], [0.854, 0.630], [0.774, 0.523], [0.745, 0.650],
+    [0.640, 0.680]
+  ];
+
+  // Exact Slide 23 two-color spiky death explosion polygons (outer 21-pt + inner 8-pt magenta core)
+  const DEATH_OUTER_SPIKY_PTS = [
+    [0.336, 0.147], [0.580, 0.273], [0.756, 0.000], [0.882, 0.014],
+    [0.790, 0.203], [0.782, 0.371], [1.000, 0.552], [0.824, 0.622],
+    [0.908, 0.755], [0.950, 1.000], [0.840, 0.853], [0.630, 0.909],
+    [0.454, 0.706], [0.235, 0.874], [0.025, 0.965], [0.202, 0.804],
+    [0.227, 0.664], [0.000, 0.462], [0.210, 0.538], [0.076, 0.294],
+    [0.319, 0.301]
+  ];
+  const DEATH_INNER_CORE_PTS = [
+    [0.474, 0.089], [0.947, 0.393], [1.000, 1.000], [0.579, 0.929],
+    [0.140, 0.875], [0.000, 0.268], [0.281, 0.018], [0.649, 0.000]
   ];
 
   // Exact Slide 23 blue Burwor / monster body polygon (facing right in source, normalized 0..1)
@@ -195,65 +207,242 @@
     ctx.restore();
   }
 
-  function drawAstronaut(ctx, cx, cy, sizeH, facing = -1, walkPhase = 0, aimDir = 'left') {
-    // Source art faces LEFT (scaleX = +1 -> facing left; scaleX = -1 -> facing right)
+  function drawAstronautLeg(ctx, hipX, hipY, legLen, legW, swingAngle, liftUp, fillColor) {
+    ctx.save();
+    ctx.translate(hipX, hipY - liftUp);
+    ctx.rotate(swingAngle);
+    // Articulated leg shaft + forward-pointing boot (source faces LEFT -> boot toe points -x!)
+    const bootH = legLen * 0.24;
+    const bootW = legW * 1.95;
+    drawPolygon(
+      ctx,
+      [
+        [-legW * 0.5, 0],
+        [legW * 0.5, 0],
+        [legW * 0.55, legLen],
+        [-bootW + legW * 0.55, legLen],
+        [-bootW + legW * 0.55, legLen - bootH],
+        [-legW * 0.45, legLen - bootH]
+      ],
+      fillColor,
+      COLORS.strokeDark,
+      1.15
+    );
+    ctx.restore();
+  }
+
+  const YELLOW_ASTRONAUT_PALETTE = {
+    suit: COLORS.playerLime,
+    gun: '#F1C232',
+    insulator: COLORS.playerLime,
+    visorOuter: '#F1C232',
+    visorInner: '#FFD966',
+    laser: COLORS.playerLime
+  };
+
+  const BLUE_ASTRONAUT_PALETTE = {
+    suit: '#6D9EEB',
+    gun: '#0000FF',
+    insulator: '#0000FF',
+    visorOuter: '#3C78D8',
+    visorInner: '#0000FF',
+    laser: '#8AB4F8'
+  };
+
+  function createStarfield() {
+    const stars = [];
+    for (let i = 0; i < 85; i++) {
+      stars.push({
+        x: Math.random(),
+        y: Math.random(),
+        size: 1.6 + Math.random() * 2.2,
+        baseAlpha: 0.55 + Math.random() * 0.45,
+        twinkleFreq: 1.5 + Math.random() * 3.0,
+        phase: Math.random() * Math.PI * 2,
+        sparkle: i % 9 === 0,
+        tint: i % 4 === 0 ? '#C9DAF8' : (i % 7 === 0 ? '#FFF2CC' : '#FFFFFF')
+      });
+    }
+    return stars;
+  }
+
+  function drawStarfield(ctx, width, height, stars, clock, alpha = 1) {
+    if (!stars || alpha <= 0.005) return;
+    ctx.save();
+    for (let i = 0; i < stars.length; i++) {
+      const s = stars[i];
+      const tw = 0.65 + 0.35 * Math.sin(clock * s.twinkleFreq + s.phase);
+      const sx = s.x * width;
+      const sy = s.y * height;
+      ctx.globalAlpha = alpha * s.baseAlpha * tw;
+      ctx.fillStyle = s.tint;
+      if (s.sparkle) {
+        const r = s.size * 1.35;
+        ctx.fillRect(sx - r, sy - 0.6, r * 2, 1.2);
+        ctx.fillRect(sx - 0.6, sy - r, 1.2, r * 2);
+      } else {
+        ctx.fillRect(sx - s.size * 0.5, sy - s.size * 0.5, s.size, s.size);
+      }
+    }
+    ctx.restore();
+  }
+
+  function hasClearCorridorLine(c0, r0, c1, r1) {
+    if (r0 === r1 && c0 !== c1) {
+      const step = c1 > c0 ? 1 : -1;
+      const dirName = step > 0 ? 'right' : 'left';
+      for (let c = c0; c !== c1; c += step) {
+        if (hasWallOnSegment(c, r0, dirName)) return null;
+      }
+      return dirName;
+    }
+    if (c0 === c1 && r0 !== r1) {
+      const step = r1 > r0 ? 1 : -1;
+      const dirName = step > 0 ? 'down' : 'up';
+      for (let r = r0; r !== r1; r += step) {
+        if (hasWallOnSegment(c0, r, dirName)) return null;
+      }
+      return dirName;
+    }
+    return null;
+  }
+
+  function drawAstronaut(
+    ctx,
+    cx,
+    cy,
+    sizeH,
+    facing = -1,
+    walkPhase = 0,
+    aimDir = null,
+    recoilFrac = 0,
+    isMoving = false,
+    palette = YELLOW_ASTRONAUT_PALETTE
+  ) {
+    // Source art faces LEFT (-x):
+    // - 'left': scale(1, 1), rot=0
+    // - 'right': scale(-1, 1), rot=0
+    // - 'up': rot=+PI/2 (rotates -x to -y = UP!)
+    // - 'down': rot=-PI/2 (rotates -x to +y = DOWN!)
+    const pal = palette || YELLOW_ASTRONAUT_PALETTE;
+    const dir = aimDir || (facing > 0 ? 'right' : 'left');
     const w = sizeH * 0.96;
     const h = sizeH;
-    const bob = Math.abs(Math.sin(walkPhase)) * sizeH * 0.035;
-    const scaleX = facing > 0 ? -1 : 1;
+    const stride = isMoving ? Math.sin(walkPhase) : 0;
+    const bob = isMoving ? Math.abs(Math.sin(walkPhase)) * sizeH * 0.032 : 0;
+    const kick = clamp(recoilFrac || 0, 0, 1);
 
     ctx.save();
-    ctx.translate(cx, cy - bob);
-    ctx.scale(scaleX, 1);
+    ctx.translate(cx, cy - (dir === 'left' || dir === 'right' ? bob : 0));
 
-    // Subtle rotation when aiming straight up or down
-    if (aimDir === 'up') ctx.rotate(0.16);
-    else if (aimDir === 'down') ctx.rotate(-0.16);
+    if (dir === 'right') {
+      ctx.scale(-1, 1);
+    } else if (dir === 'up') {
+      ctx.rotate(Math.PI / 2);
+    } else if (dir === 'down') {
+      ctx.rotate(-Math.PI / 2);
+    }
 
-    // Yellow astronaut suit polygon (#EEFF41 with #595959 stroke)
-    const bodyPts = ASTRONAUT_BODY_PTS.map(([px, py]) => [
+    const legLen = h * 0.36;
+    const legW = w * 0.125;
+    const hipY = (0.63 - 0.5) * h;
+    const backHipX = (0.71 - 0.5) * w;
+    const frontHipX = (0.57 - 0.5) * w;
+
+    // 1. Back leg (plants firmly during recoil, swings opposite front leg when walking)
+    const backSwing = -stride * 0.46 - kick * 0.22;
+    drawAstronautLeg(ctx, backHipX, hipY, legLen, legW, backSwing, 0, pal.suit);
+
+    // 2. Front leg (walks in alternating stride; raises forward & up on ray gun recoil!)
+    const frontSwing = stride * 0.46 + kick * 0.85;
+    const frontLift = kick * h * 0.11;
+    drawAstronautLeg(ctx, frontHipX, hipY, legLen, legW, frontSwing, frontLift, pal.suit);
+
+    // 3. Upper body, helmet, arms & electric rifle — leans back cleanly during recoil kick!
+    ctx.save();
+    if (kick > 0.005) {
+      ctx.translate((0.66 - 0.5) * w, hipY);
+      ctx.rotate(kick * 0.26); // lean torso/head/rifle backward (+CW in left-facing local space)
+      ctx.translate(-(0.66 - 0.5) * w + kick * w * 0.04, -hipY);
+    }
+
+    // Astronaut upper body polygon
+    const bodyPts = ASTRONAUT_UPPER_PTS.map(([px, py]) => [
       (px - 0.5) * w,
       (py - 0.5) * h
     ]);
-    drawPolygon(ctx, bodyPts, COLORS.playerLime, COLORS.strokeDark, 1.2);
+    drawPolygon(ctx, bodyPts, pal.suit, COLORS.strokeDark, 1.2);
 
-    // Gold laser rifle barrel (#F1C232) extending forward on the left side
+    // Electric rifle barrel extending forward on the left side
     const gunY = (0.48 - 0.5) * h;
     const gunH = Math.max(3, h * 0.042);
-    ctx.fillStyle = '#F1C232';
-    ctx.fillRect(-0.50 * w, gunY - gunH * 0.5, 0.54 * w, gunH);
-    // Rifle trigger guard / grip highlight
+    const barrelLeft = -0.50 * w;
+    ctx.fillStyle = pal.gun;
+    ctx.fillRect(barrelLeft, gunY - gunH * 0.5, 0.54 * w, gunH);
     ctx.fillRect(-0.12 * w, gunY + gunH * 0.2, 0.14 * w, gunH * 0.9);
 
-    // Two-tone gold helmet visor (#F1C232 outer + #FFD966 inner gleam)
+    // Two perpendicular insulator pieces near the end of the electric rifle barrel (matching Slide 23!)
+    const insW = Math.max(2.6, w * 0.048);
+    const insH = Math.max(9, h * 0.135);
+    const insPositions = [barrelLeft + w * 0.035, barrelLeft + w * 0.115];
+    for (let i = 0; i < insPositions.length; i++) {
+      const ix = insPositions[i];
+      drawPolygon(
+        ctx,
+        [
+          [ix, gunY - insH * 0.5],
+          [ix + insW, gunY - insH * 0.5],
+          [ix + insW, gunY + insH * 0.5],
+          [ix, gunY + insH * 0.5]
+        ],
+        pal.insulator,
+        COLORS.strokeDark,
+        0.9
+      );
+    }
+
+    // Two-tone helmet visor
     const visX = (0.56 - 0.5) * w;
     const visY = (0.14 - 0.5) * h;
     ctx.beginPath();
     ctx.arc(visX, visY, h * 0.105, Math.PI * 0.55, Math.PI * 1.45);
     ctx.closePath();
-    ctx.fillStyle = '#F1C232';
+    ctx.fillStyle = pal.visorOuter;
     ctx.fill();
 
     ctx.beginPath();
     ctx.arc(visX - w * 0.015, visY + h * 0.01, h * 0.068, Math.PI * 0.6, Math.PI * 1.4);
     ctx.closePath();
-    ctx.fillStyle = '#FFD966';
+    ctx.fillStyle = pal.visorInner;
     ctx.fill();
 
     ctx.restore();
+    ctx.restore();
   }
 
-  function drawWorMonster(ctx, cx, cy, sizeH, color, facing = 1, animPhase = 0, stealthAlpha = 1) {
+  function drawWorMonster(ctx, cx, cy, sizeH, color, facing = 1, animPhase = 0, stealthAlpha = 1, moveDir = null) {
     if (stealthAlpha <= 0.04) return;
+    // Source monster art faces RIGHT (+x):
+    // - 'right': scale(1, 1), rot=0
+    // - 'left': scale(-1, 1), rot=0
+    // - 'up': rot=-PI/2 (rotates +x to -y = UP!)
+    // - 'down': rot=+PI/2 (rotates +x to +y = DOWN!)
+    const dir = moveDir || (facing < 0 ? 'left' : 'right');
     const w = sizeH * 1.06;
     const h = sizeH;
     const bob = Math.sin(animPhase) * sizeH * 0.032;
-    const scaleX = facing < 0 ? -1 : 1;
 
     ctx.save();
     ctx.globalAlpha *= stealthAlpha;
-    ctx.translate(cx, cy + bob);
-    ctx.scale(scaleX, 1);
+    ctx.translate(cx, cy + (dir === 'left' || dir === 'right' ? bob : 0));
+
+    if (dir === 'left') {
+      ctx.scale(-1, 1);
+    } else if (dir === 'up') {
+      ctx.rotate(-Math.PI / 2);
+    } else if (dir === 'down') {
+      ctx.rotate(Math.PI / 2);
+    }
 
     // Exact Slide 23 Burwor / dungeon monster polygon
     const bodyPts = MONSTER_BODY_PTS.map(([px, py]) => [
@@ -279,7 +468,36 @@
     ctx.restore();
   }
 
-  function drawZigzagLaser(ctx, x, y, dirName, width, height, phase) {
+  function drawDeathSplat(ctx, cx, cy, sizeH, outerColor, innerColor, lifeFrac) {
+    const scale = 0.72 + Math.sin(Math.min(1, (1 - lifeFrac) * 2.5) * Math.PI * 0.5) * 0.42;
+    const alpha = Math.min(1, lifeFrac * 1.65);
+    const ow = sizeH * 0.92 * scale;
+    const oh = sizeH * 1.10 * scale;
+    const iw = ow * 0.48;
+    const ih = oh * 0.40;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(cx, cy);
+
+    // Outer 21-vertex spiky polygon (monster's color, e.g. #4285F4)
+    const outerPts = DEATH_OUTER_SPIKY_PTS.map(([px, py]) => [
+      (px - 0.5) * ow,
+      (py - 0.5) * oh
+    ]);
+    drawPolygon(ctx, outerPts, outerColor, COLORS.strokeDark, 1.0);
+
+    // Inner 8-vertex bright magenta polygon (#FF00FF matching Slide 23)
+    const innerPts = DEATH_INNER_CORE_PTS.map(([px, py]) => [
+      (px - 0.5) * iw,
+      (py - 0.5) * ih + oh * 0.02
+    ]);
+    drawPolygon(ctx, innerPts, innerColor, null, 0);
+
+    ctx.restore();
+  }
+
+  function drawZigzagLaser(ctx, x, y, dirName, width, height, phase, color = COLORS.playerLime) {
     const len = dirName === 'left' || dirName === 'right' ? width * 0.062 : height * 0.092;
     const amp = Math.max(4, height * 0.015);
     const segs = 7;
@@ -290,7 +508,7 @@
     else if (dirName === 'up') ctx.rotate(-Math.PI / 2);
     else if (dirName === 'down') ctx.rotate(Math.PI / 2);
 
-    ctx.strokeStyle = COLORS.playerLime;
+    ctx.strokeStyle = color;
     ctx.lineWidth = Math.max(2.5, height * 0.005);
     ctx.lineJoin = 'miter';
     ctx.lineCap = 'round';
@@ -309,11 +527,12 @@
   // Enemy Wave Generator (Round 1: Burwors + Garwors; Round 2: Burwors, Garwors, Thorwors, Wizard)
   // =========================================================================
   function makeMonster(col, row, kind) {
+    // Deliberate, fairly slow classic Wizard of Wor arcade pacing
     const specs = {
-      burwor: { color: COLORS.blue1, speed: 1.55, stealth: false, fireRate: 2.4 },
-      garwor: { color: '#F1C232', speed: 1.95, stealth: true, fireRate: 2.0 },
-      thorwor: { color: COLORS.ghostRed, speed: 2.25, stealth: true, fireRate: 1.65 },
-      wizard: { color: COLORS.ghostPurple, speed: 2.55, stealth: true, fireRate: 1.35 }
+      burwor: { color: COLORS.blue1, speed: 0.92, stealth: false, fireRate: 3.4 },
+      garwor: { color: '#F1C232', speed: 1.15, stealth: true, fireRate: 2.8 },
+      thorwor: { color: COLORS.ghostRed, speed: 1.35, stealth: true, fireRate: 2.3 },
+      wizard: { color: COLORS.ghostPurple, speed: 1.55, stealth: true, fireRate: 1.9 }
     };
     const sp = specs[kind] || specs.burwor;
     return {
@@ -382,16 +601,42 @@
   }
 
   function createInitialWizardOfWorState(startCol = 8, startRow = 3, startFacing = -1) {
+    // Pick lower-left room (1, 4) for the blue computer-controlled astronaut (matching Slide 23)
+    const allyCol = (startCol === 1 && startRow === 4) ? 7 : 1;
+    const allyRow = 4;
     const enemies = createRoundEnemies(1, { col: startCol, row: startRow });
+    // Keep monsters clear of the blue ally's starting cell too
+    for (let i = 0; i < enemies.length; i++) {
+      if (Math.hypot(enemies[i].gx - (allyCol + 0.5), enemies[i].gy - (allyRow + 0.5)) < 1.2) {
+        enemies[i].gx = 3.5;
+        enemies[i].gy = 4.5;
+      }
+    }
     return {
+      starClock: 0,
+      stars: createStarfield(),
       player: {
         gx: startCol + 0.5,
         gy: startRow + 0.5,
         dir: startFacing < 0 ? 'left' : 'right',
         facing: startFacing < 0 ? -1 : 1,
         walkPhase: 0,
+        isMoving: false,
+        recoilTimer: 0,
         invulnTimer: 0.9,
         fireCooldown: 0
+      },
+      ally: {
+        gx: allyCol + 0.5,
+        gy: allyRow + 0.5,
+        dir: 'right',
+        facing: 1,
+        walkPhase: 0,
+        isMoving: false,
+        recoilTimer: 0,
+        invulnTimer: 0,
+        fireCooldown: 0.5,
+        lastDecideCell: ''
       },
       round: 1,
       roundsCleared: 0,
@@ -400,6 +645,7 @@
       enemies,
       playerLasers: [],
       enemyShots: [],
+      deathSplats: [],
       sparks: []
     };
   }
@@ -422,6 +668,9 @@
     gridToNorm,
     normToGrid,
     nearestOpenCell,
+    YELLOW_ASTRONAUT_PALETTE,
+    BLUE_ASTRONAUT_PALETTE,
+    drawStarfield,
     drawMaze,
     drawAstronaut,
     drawWorMonster,
@@ -481,6 +730,14 @@
       function hitPlayer() {
         const p = state.player;
         if (p.invulnTimer > 0) return;
+        state.deathSplats.push({
+          gx: p.gx,
+          gy: p.gy,
+          outerColor: COLORS.playerLime,
+          innerColor: '#FF00FF',
+          life: 0.45,
+          maxLife: 0.45
+        });
         spawnSparks(p.gx, p.gy, COLORS.playerLime, 14);
         p.gx = 8.5;
         p.gy = 3.5;
@@ -488,6 +745,27 @@
         p.facing = -1;
         p.invulnTimer = 1.5;
         sound.beep(135, 0.22, 'sawtooth', 0.055);
+      }
+
+      function hitAlly() {
+        const a = state.ally;
+        if (!a || a.invulnTimer > 0) return;
+        state.deathSplats.push({
+          gx: a.gx,
+          gy: a.gy,
+          outerColor: BLUE_ASTRONAUT_PALETTE.suit,
+          innerColor: '#FF00FF',
+          life: 0.45,
+          maxLife: 0.45
+        });
+        spawnSparks(a.gx, a.gy, BLUE_ASTRONAUT_PALETTE.suit, 14);
+        a.gx = 1.5;
+        a.gy = 4.5;
+        a.dir = 'right';
+        a.facing = 1;
+        a.invulnTimer = 1.6;
+        a.lastDecideCell = '';
+        sound.beep(165, 0.20, 'sawtooth', 0.05);
       }
 
       function moveOnGrid(entity, dirName, speedCellsPerSec, dt) {
@@ -537,11 +815,24 @@
       }
 
       function update(dt) {
+        state.starClock = (state.starClock || 0) + dt;
         const p = state.player;
+        const ally = state.ally;
         p.invulnTimer = Math.max(0, p.invulnTimer - dt);
         p.fireCooldown = Math.max(0, p.fireCooldown - dt);
+        p.recoilTimer = Math.max(0, (p.recoilTimer || 0) - dt);
+        if (ally) {
+          ally.invulnTimer = Math.max(0, (ally.invulnTimer || 0) - dt);
+          ally.fireCooldown = Math.max(0, (ally.fireCooldown || 0) - dt);
+          ally.recoilTimer = Math.max(0, (ally.recoilTimer || 0) - dt);
+        }
 
-        // Update sparks always
+        // Update death splats & sparks always
+        if (!Array.isArray(state.deathSplats)) state.deathSplats = [];
+        for (let i = state.deathSplats.length - 1; i >= 0; i--) {
+          state.deathSplats[i].life -= dt;
+          if (state.deathSplats[i].life <= 0) state.deathSplats.splice(i, 1);
+        }
         for (let i = state.sparks.length - 1; i >= 0; i--) {
           const sp = state.sparks[i];
           sp.life -= dt;
@@ -568,25 +859,130 @@
           p.dir = moveDir;
           if (moveDir === 'left') p.facing = -1;
           else if (moveDir === 'right') p.facing = 1;
-          moveOnGrid(p, moveDir, 3.15, dt);
-          p.walkPhase += dt * 16;
+          p.isMoving = moveOnGrid(p, moveDir, 1.85, dt);
+          if (p.isMoving) {
+            p.walkPhase += dt * 10;
+          }
+        } else {
+          p.isMoving = false;
         }
 
-        // Fire zigzag lightning laser (Spacebar, up to 2 active bolts)
-        if ((justPressed.Space || keys.Space) && p.fireCooldown <= 0 && state.playerLasers.length < 2) {
+        // Fire zigzag lightning laser (Spacebar, up to 2 active player bolts) with lean-back & front-leg-lift kick!
+        const activePlayerBolts = state.playerLasers.filter((l) => l.owner !== 'ally').length;
+        if ((justPressed.Space || keys.Space) && p.fireCooldown <= 0 && activePlayerBolts < 2) {
           const d = DIRS[p.dir];
           state.playerLasers.push({
             gx: p.gx + d.dx * 0.34,
             gy: p.gy + d.dy * 0.34,
             dir: p.dir,
-            speed: 8.6,
-            phase: 0
+            speed: 5.4,
+            phase: 0,
+            owner: 'player',
+            color: YELLOW_ASTRONAUT_PALETTE.laser
           });
-          p.fireCooldown = 0.19;
+          p.fireCooldown = 0.26;
+          p.recoilTimer = 0.26;
           sound.beep(780, 0.055, 'sawtooth', 0.045);
         }
 
-        // Update player zigzag lasers (stop on dungeon walls, destroy monsters!)
+        // Update computer-controlled blue astronaut AI (hunts & shoots enemy monsters!)
+        if (ally && state.enemies.length > 0) {
+          const aCol = clamp(Math.floor(ally.gx), 0, COLS - 1);
+          const aRow = clamp(Math.floor(ally.gy), 0, ROWS - 1);
+          const acx = aCol + 0.5;
+          const acy = aRow + 0.5;
+
+          // Pick nearest monster as target
+          let nearestEn = state.enemies[0];
+          let nearestDist = Infinity;
+          for (let ei = 0; ei < state.enemies.length; ei++) {
+            const en = state.enemies[ei];
+            const d = Math.hypot(en.gx - ally.gx, en.gy - ally.gy);
+            if (d < nearestDist) {
+              nearestDist = d;
+              nearestEn = en;
+            }
+          }
+
+          // Check if blue astronaut has clear corridor line-of-sight to ANY monster to fire!
+          let shotDir = null;
+          for (let ei = 0; ei < state.enemies.length; ei++) {
+            const en = state.enemies[ei];
+            const eCol = clamp(Math.floor(en.gx), 0, COLS - 1);
+            const eRow = clamp(Math.floor(en.gy), 0, ROWS - 1);
+            const losDir = hasClearCorridorLine(aCol, aRow, eCol, eRow);
+            if (losDir) {
+              shotDir = losDir;
+              break;
+            }
+          }
+
+          const activeAllyBolts = state.playerLasers.filter((l) => l.owner === 'ally').length;
+          if (shotDir && ally.fireCooldown <= 0 && activeAllyBolts < 1) {
+            ally.dir = shotDir;
+            if (shotDir === 'left') ally.facing = -1;
+            else if (shotDir === 'right') ally.facing = 1;
+            const d = DIRS[shotDir];
+            state.playerLasers.push({
+              gx: ally.gx + d.dx * 0.34,
+              gy: ally.gy + d.dy * 0.34,
+              dir: shotDir,
+              speed: 5.0,
+              phase: 0,
+              owner: 'ally',
+              color: BLUE_ASTRONAUT_PALETTE.laser
+            });
+            ally.fireCooldown = 1.15 + Math.random() * 0.55;
+            ally.recoilTimer = 0.26;
+            sound.beep(640, 0.05, 'sawtooth', 0.032);
+          }
+
+          // Steer smoothly through corridors toward nearest monster
+          const nearCenter = Math.hypot(ally.gx - acx, ally.gy - acy) < 0.14;
+          const cellKey = `${aCol},${aRow}`;
+          if (nearCenter && ally.lastDecideCell !== cellKey) {
+            ally.lastDecideCell = cellKey;
+            const opp = { left: 'right', right: 'left', up: 'down', down: 'up' }[ally.dir];
+            const valid = DIR_NAMES.filter((dn) => canMoveBetween(aCol, aRow, dn));
+            const nonRev = valid.filter((dn) => dn !== opp);
+            const choices = nonRev.length > 0 ? nonRev : valid;
+            if (choices.length > 0 && nearestEn) {
+              const tCol = clamp(Math.floor(nearestEn.gx), 0, COLS - 1);
+              const tRow = clamp(Math.floor(nearestEn.gy), 0, ROWS - 1);
+              let best = choices[0];
+              let bestDist = Infinity;
+              for (let ci = 0; ci < choices.length; ci++) {
+                const dn = choices[ci];
+                const d = DIRS[dn];
+                const dist = Math.hypot(aCol + d.dc - tCol, aRow + d.dr - tRow);
+                if (dist < bestDist) {
+                  bestDist = dist;
+                  best = dn;
+                }
+              }
+              ally.dir = best;
+            }
+          }
+
+          const moved = moveOnGrid(ally, ally.dir, 1.40, dt);
+          if (!moved) {
+            const valid = DIR_NAMES.filter((dn) => canMoveBetween(aCol, aRow, dn));
+            if (valid.length > 0) {
+              ally.dir = valid[Math.floor(Math.random() * valid.length)];
+            }
+            ally.lastDecideCell = '';
+            ally.isMoving = false;
+          } else {
+            ally.isMoving = true;
+            ally.walkPhase += dt * 9;
+          }
+          if (ally.dir === 'left') ally.facing = -1;
+          else if (ally.dir === 'right') ally.facing = 1;
+        } else if (ally) {
+          ally.isMoving = false;
+        }
+
+        // Update astronaut zigzag lasers (yellow player & blue ally; can hit monsters OR accidentally hit each other!)
         for (let li = state.playerLasers.length - 1; li >= 0; li--) {
           const lz = state.playerLasers[li];
           const d = DIRS[lz.dir];
@@ -606,8 +1002,22 @@
           const newCol = clamp(Math.floor(lz.gx), 0, COLS - 1);
           const newRow = clamp(Math.floor(lz.gy), 0, ROWS - 1);
           if ((newCol !== prevCol || newRow !== prevRow) && hasWallOnSegment(prevCol, prevRow, lz.dir)) {
-            spawnSparks(lz.gx - d.dx * 0.1, lz.gy - d.dy * 0.1, COLORS.playerLime, 4);
+            spawnSparks(lz.gx - d.dx * 0.1, lz.gy - d.dy * 0.1, lz.color || COLORS.playerLime, 4);
             state.playerLasers.splice(li, 1);
+            continue;
+          }
+
+          // Accidental friendly fire: yellow player laser hitting blue astronaut
+          if (lz.owner !== 'ally' && ally && Math.hypot(ally.gx - lz.gx, ally.gy - lz.gy) < 0.40) {
+            state.playerLasers.splice(li, 1);
+            hitAlly();
+            continue;
+          }
+
+          // Accidental friendly fire: blue astronaut laser hitting yellow player
+          if (lz.owner === 'ally' && Math.hypot(p.gx - lz.gx, p.gy - lz.gy) < 0.40) {
+            state.playerLasers.splice(li, 1);
+            hitPlayer();
             continue;
           }
 
@@ -622,8 +1032,16 @@
           }
           if (hitIdx >= 0) {
             const dead = state.enemies[hitIdx];
-            spawnSparks(dead.gx, dead.gy, dead.color, 12);
-            spawnSparks(dead.gx, dead.gy, COLORS.white, 6);
+            // Briefly leave behind the two-color spiky polygon (monster color + magenta core)
+            state.deathSplats.push({
+              gx: dead.gx,
+              gy: dead.gy,
+              outerColor: dead.color,
+              innerColor: '#FF00FF',
+              life: 0.55,
+              maxLife: 0.55
+            });
+            spawnSparks(dead.gx, dead.gy, dead.color, 10);
             state.enemies.splice(hitIdx, 1);
             state.playerLasers.splice(li, 1);
             sound.beep(dead.kind === 'wizard' ? 640 : 420, 0.10, 'square', 0.055);
@@ -710,7 +1128,7 @@
                 gx: en.gx + d.dx * 0.3,
                 gy: en.gy + d.dy * 0.3,
                 dir: shotDir,
-                speed: 4.5,
+                speed: 2.8,
                 color: en.color
               });
               en.fireCooldown = en.fireRate + Math.random() * 1.1;
@@ -718,9 +1136,12 @@
             }
           }
 
-          // Player collision
+          // Player & blue ally collisions with monster
           if (Math.hypot(en.gx - p.gx, en.gy - p.gy) < 0.52) {
             hitPlayer();
+          }
+          if (ally && Math.hypot(en.gx - ally.gx, en.gy - ally.gy) < 0.52) {
+            hitAlly();
           }
         }
 
@@ -747,6 +1168,9 @@
           if (Math.hypot(s.gx - p.gx, s.gy - p.gy) < 0.36) {
             state.enemyShots.splice(si, 1);
             hitPlayer();
+          } else if (ally && Math.hypot(s.gx - ally.gx, s.gy - ally.gy) < 0.36) {
+            state.enemyShots.splice(si, 1);
+            hitAlly();
           }
         }
 
@@ -773,10 +1197,21 @@
         ctx.fillStyle = COLORS.bgMain;
         ctx.fillRect(0, 0, width, height);
 
+        // Starry space background behind the green dungeon maze
+        drawStarfield(ctx, width, height, state.stars, state.starClock || 0, 1);
+
         // Green dungeon maze (#B6D7A8)
         drawMaze(ctx, width, height, 1);
 
-        // Enemies (Burwors, Garwors, Thorwors, Wizard)
+        // Two-color spiky polygons briefly left behind where enemies died
+        const splats = state.deathSplats || [];
+        for (let i = 0; i < splats.length; i++) {
+          const ds = splats[i];
+          const pos = gridToNorm(ds.gx, ds.gy);
+          drawDeathSplat(ctx, pos.x * width, pos.y * height, height * 0.145, ds.outerColor, ds.innerColor, ds.life / ds.maxLife);
+        }
+
+        // Enemies (Burwors, Garwors, Thorwors, Wizard — rotate 90 deg when moving vertically!)
         const monsterSize = height * 0.132;
         for (let i = 0; i < state.enemies.length; i++) {
           const en = state.enemies[i];
@@ -789,7 +1224,8 @@
             en.color,
             en.facing,
             en.animPhase,
-            en.stealthAlpha
+            en.stealthAlpha,
+            en.dir
           );
         }
 
@@ -809,11 +1245,11 @@
           );
         }
 
-        // Player zigzag lightning lasers (#EEFF41 matching Slide 23)
+        // Astronaut zigzag lightning lasers (yellow player & blue ally)
         for (let i = 0; i < state.playerLasers.length; i++) {
           const lz = state.playerLasers[i];
           const pos = gridToNorm(lz.gx, lz.gy);
-          drawZigzagLaser(ctx, pos.x * width, pos.y * height, lz.dir, width, height, lz.phase);
+          drawZigzagLaser(ctx, pos.x * width, pos.y * height, lz.dir, width, height, lz.phase, lz.color || COLORS.playerLime);
         }
 
         // Sparks
@@ -830,12 +1266,35 @@
           ctx.restore();
         }
 
-        // Player yellow astronaut (#EEFF41 with gold rifle & visor)
+        // Computer-controlled blue astronaut (#6D9EEB suit + #0000FF electric rifle & visor)
+        const ally = state.ally;
+        if (ally) {
+          const allyBlinkOff = ally.invulnTimer > 0 && Math.floor(ally.invulnTimer * 16) % 2 === 0;
+          if (!allyBlinkOff) {
+            const aPos = gridToNorm(ally.gx, ally.gy);
+            const aRecoil = (ally.recoilTimer || 0) > 0 ? Math.sin(((ally.recoilTimer || 0) / 0.24) * Math.PI) : 0;
+            drawAstronaut(
+              ctx,
+              aPos.x * width,
+              aPos.y * height,
+              height * 0.138,
+              ally.facing,
+              ally.walkPhase,
+              ally.dir,
+              aRecoil,
+              ally.isMoving,
+              BLUE_ASTRONAUT_PALETTE
+            );
+          }
+        }
+
+        // Player yellow astronaut (#EEFF41 with electric rifle insulators, moving legs, 90-deg vertical facing, & recoil kick)
         const p = state.player;
         const blinkOff = p.invulnTimer > 0 && Math.floor(p.invulnTimer * 16) % 2 === 0;
         if (!blinkOff) {
           const pos = gridToNorm(p.gx, p.gy);
-          drawAstronaut(ctx, pos.x * width, pos.y * height, height * 0.138, p.facing, p.walkPhase, p.dir);
+          const recoilFrac = (p.recoilTimer || 0) > 0 ? Math.sin(((p.recoilTimer || 0) / 0.24) * Math.PI) : 0;
+          drawAstronaut(ctx, pos.x * width, pos.y * height, height * 0.138, p.facing, p.walkPhase, p.dir, recoilFrac, p.isMoving, YELLOW_ASTRONAUT_PALETTE);
         }
       }
 

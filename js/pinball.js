@@ -13,7 +13,7 @@
     drawPolygon
   } = window.ArcadeMashup;
 
-  const TARGET_CENTER_CROSSINGS = 12;
+  const TARGET_CENTER_CROSSINGS = 18;
 
   // Geometry constants matching Slide 6 (playfield-normalized 0..1)
   const BALL_START = { x: 0.916, y: 0.852 };
@@ -27,28 +27,47 @@
   const DIVIDER_X1 = 0.878;
   const DIVIDER_TOP_Y = 0.361;
 
-  // Lower-side trapezoidal green wall shoulders (left outer wall & right divider wall)
+  // Lower-side green funnel walls (bevel in from side walls, then angle smoothly onto the flippers!)
   const LEFT_SHOULDER = {
     xOuter: WALL_THICK_X,
     xInner: 0.097,
     yBevelTop: 0.480,
-    yBevelBot: 0.534
+    yBevelBot: 0.534,
+    yFunnelStart: 0.680,
+    funnelEnd: { x: 0.296, y: 0.850 }
   };
   const RIGHT_SHOULDER = {
     xOuter: DIVIDER_X0,
     xInner: 0.809,
     yBevelTop: 0.480,
-    yBevelBot: 0.534
+    yBevelBot: 0.534,
+    yFunnelStart: 0.680,
+    funnelEnd: { x: 0.613, y: 0.850 }
   };
 
-  const LEFT_FLIPPER_PIVOT = { x: 0.310, y: 0.844 };
-  const RIGHT_FLIPPER_PIVOT = { x: 0.599, y: 0.844 };
+  // Green triangular slingshot kickers matching Slide 6 right-triangle geometry
+  // Vertex order: A (top), B (outer-bottom), C (inner-bottom); active kicker edge is A -> C!
+  const SLINGSHOT_DEFS = [
+    {
+      a: { x: 0.199, y: 0.564 },
+      b: { x: 0.178, y: 0.616 },
+      c: { x: 0.290, y: 0.742 }
+    },
+    {
+      a: { x: 0.699, y: 0.564 },
+      b: { x: 0.720, y: 0.616 },
+      c: { x: 0.608, y: 0.742 }
+    }
+  ];
+
+  const LEFT_FLIPPER_PIVOT = { x: 0.310, y: 0.858 };
+  const RIGHT_FLIPPER_PIVOT = { x: 0.599, y: 0.858 };
   const FLIPPER_LEN_H = 0.207; // length in height units
   const FLIPPER_R_BASE_H = 0.022;
   const FLIPPER_R_TIP_H = 0.0105;
-  const LEFT_REST_ANGLE = 0.56;
+  const LEFT_REST_ANGLE = 0.48;
   const LEFT_ACTIVE_ANGLE = -0.52;
-  const RIGHT_REST_ANGLE = Math.PI - 0.56;
+  const RIGHT_REST_ANGLE = Math.PI - 0.48;
   const RIGHT_ACTIVE_ANGLE = Math.PI + 0.52;
 
   const BUMPER_RADIUS_H = 0.075;
@@ -124,6 +143,7 @@
       leftOmega: 0,
       rightOmega: 0,
       bumpers: BUMPER_DEFS.map((b) => ({ x: b.x, y: b.y, pulse: 0 })),
+      slingshots: SLINGSHOT_DEFS.map((s) => ({ a: s.a, b: s.b, c: s.c, pulse: 0 })),
       targetGroups: [
         createTargetGroup(LEFT_TARGET_DEFS),
         createTargetGroup(TOP_TARGET_DEFS)
@@ -259,8 +279,9 @@
           ball.vx += nx * boost;
           ball.vy += ny * boost;
         }
-        return Math.abs(relVn) + Math.max(0, surfNormalSpeed);
+        return Math.max(0.01, Math.abs(relVn) + Math.max(0, surfNormalSpeed));
       }
+      return 0.01;
     }
     return 0;
   }
@@ -310,7 +331,7 @@
     ctx.lineTo(0, 0);
     ctx.lineTo(width, 0);
     ctx.lineTo(width, height + 2);
-    // Inner boundary (counter-clockwise back to bottom-left, including left trapezoidal shoulder)
+    // Inner boundary (counter-clockwise back to bottom-left, funneling smoothly onto the left flipper!)
     ctx.lineTo(wallRightPx, height + 2);
     ctx.lineTo(wallRightPx, archCyPx);
     ctx.arc(rightCxPx, archCyPx, innerRPx, 0, -Math.PI / 2, true);
@@ -318,7 +339,9 @@
     ctx.arc(leftCxPx, archCyPx, innerRPx, -Math.PI / 2, Math.PI, true);
     ctx.lineTo(wallLeftPx, LEFT_SHOULDER.yBevelTop * height);
     ctx.lineTo(LEFT_SHOULDER.xInner * width, LEFT_SHOULDER.yBevelBot * height);
-    ctx.lineTo(LEFT_SHOULDER.xInner * width, height + 2);
+    ctx.lineTo(LEFT_SHOULDER.xInner * width, LEFT_SHOULDER.yFunnelStart * height);
+    ctx.lineTo(LEFT_SHOULDER.funnelEnd.x * width, LEFT_SHOULDER.funnelEnd.y * height);
+    ctx.lineTo(LEFT_SHOULDER.funnelEnd.x * width, height + 2);
     ctx.closePath();
     ctx.fillStyle = wallFill;
     ctx.fill();
@@ -326,7 +349,7 @@
     ctx.lineWidth = 1.2;
     ctx.stroke();
 
-    // Shooting-lane vertical divider wall (rounded cap at top) merged cleanly with right trapezoidal shoulder
+    // Shooting-lane vertical divider wall merged cleanly with right side funnel feeding onto the right flipper!
     const divCx = ((DIVIDER_X0 + DIVIDER_X1) / 2) * width;
     const divW = (DIVIDER_X1 - DIVIDER_X0) * width;
     const divR = divW / 2;
@@ -334,7 +357,9 @@
     ctx.beginPath();
     ctx.arc(divCx, divTopCy, divR, Math.PI, 0, false);
     ctx.lineTo(DIVIDER_X1 * width, height + 2);
-    ctx.lineTo(RIGHT_SHOULDER.xInner * width, height + 2);
+    ctx.lineTo(RIGHT_SHOULDER.funnelEnd.x * width, height + 2);
+    ctx.lineTo(RIGHT_SHOULDER.funnelEnd.x * width, RIGHT_SHOULDER.funnelEnd.y * height);
+    ctx.lineTo(RIGHT_SHOULDER.xInner * width, RIGHT_SHOULDER.yFunnelStart * height);
     ctx.lineTo(RIGHT_SHOULDER.xInner * width, RIGHT_SHOULDER.yBevelBot * height);
     ctx.lineTo(DIVIDER_X0 * width, RIGHT_SHOULDER.yBevelTop * height);
     ctx.closePath();
@@ -344,52 +369,42 @@
     ctx.lineWidth = 1.2;
     ctx.stroke();
 
-    // Left lower guide (vertical post + angled rail to left flipper)
-    const guideThick = GUIDE_WALL_W * width;
-    const lgCx = ((LEFT_GUIDE.x0 + LEFT_GUIDE.x1) / 2) * width;
-    drawRoundedSegment(
+    ctx.restore();
+  }
+
+  function drawSlingshot(ctx, width, height, sling) {
+    const ax = sling.a.x * width, ay = sling.a.y * height;
+    const bx = sling.b.x * width, by = sling.b.y * height;
+    const cx = sling.c.x * width, cy = sling.c.y * height;
+    const pulse = sling.pulse || 0;
+    const midX = (ax + bx + cx) / 3;
+    const midY = (ay + by + cy) / 3;
+
+    ctx.save();
+    if (pulse > 0.01) {
+      const sc = 1 + pulse * 0.10;
+      ctx.translate(midX, midY);
+      ctx.scale(sc, sc);
+      ctx.translate(-midX, -midY);
+    }
+
+    // Green triangular slingshot body matching Slide 6 (#B6D7A8, flashes bright on kick)
+    drawPolygon(
       ctx,
-      lgCx,
-      LEFT_GUIDE.topY * height + guideThick * 0.5,
-      lgCx,
-      height + guideThick,
-      guideThick,
-      wallFill,
-      COLORS.strokeDark
-    );
-    drawRoundedSegment(
-      ctx,
-      lgCx,
-      LEFT_GUIDE.topY * height + guideThick * 0.5,
-      LEFT_GUIDE.railEnd.x * width,
-      LEFT_GUIDE.railEnd.y * height,
-      guideThick,
-      wallFill,
-      COLORS.strokeDark
+      [[ax, ay], [bx, by], [cx, cy]],
+      pulse > 0.15 ? '#D9EAD3' : COLORS.joustPad,
+      COLORS.strokeDark,
+      1.4
     );
 
-    // Right lower guide (vertical post + angled rail to right flipper)
-    const rgCx = ((RIGHT_GUIDE.x0 + RIGHT_GUIDE.x1) / 2) * width;
-    drawRoundedSegment(
-      ctx,
-      rgCx,
-      RIGHT_GUIDE.topY * height + guideThick * 0.5,
-      rgCx,
-      height + guideThick,
-      guideThick,
-      wallFill,
-      COLORS.strokeDark
-    );
-    drawRoundedSegment(
-      ctx,
-      rgCx,
-      RIGHT_GUIDE.topY * height + guideThick * 0.5,
-      RIGHT_GUIDE.railEnd.x * width,
-      RIGHT_GUIDE.railEnd.y * height,
-      guideThick,
-      wallFill,
-      COLORS.strokeDark
-    );
+    // Bright yellow-lime rubber kicker band along the active inward hypotenuse (A -> C)
+    ctx.strokeStyle = pulse > 0.2 ? COLORS.white : COLORS.playerLime;
+    ctx.lineWidth = Math.max(3.5, height * 0.007);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(ax, ay);
+    ctx.lineTo(cx, cy);
+    ctx.stroke();
 
     ctx.restore();
   }
@@ -543,6 +558,12 @@
       drawBumper(ctx, b.x * width, b.y * height, outerR, innerR, b.pulse || 0);
     }
 
+    // 2 triangular slingshot kickers above the left & right inlane funnels
+    const slings = state.slingshots || SLINGSHOT_DEFS;
+    for (let i = 0; i < slings.length; i++) {
+      drawSlingshot(ctx, width, height, slings[i]);
+    }
+
     // 2 target banks (left pink, top salmon-red)
     drawTargets(ctx, width, height, state.targetGroups);
 
@@ -620,9 +641,16 @@
         const { width, height } = surface.getSize();
         const aspect = width / height;
 
-        // Decay visual pulses & target reset timers
+        // Decay visual pulses, target reset timers, and flipper touch debounce
+        state.leftFlipperHitCooldown = Math.max(0, (state.leftFlipperHitCooldown || 0) - dt);
+        if (!Array.isArray(state.slingshots)) {
+          state.slingshots = SLINGSHOT_DEFS.map((s) => ({ a: s.a, b: s.b, c: s.c, pulse: 0 }));
+        }
         for (let i = 0; i < state.bumpers.length; i++) {
           state.bumpers[i].pulse = Math.max(0, state.bumpers[i].pulse - dt * 6);
+        }
+        for (let i = 0; i < state.slingshots.length; i++) {
+          state.slingshots[i].pulse = Math.max(0, state.slingshots[i].pulse - dt * 6);
         }
         for (let g = 0; g < state.targetGroups.length; g++) {
           const group = state.targetGroups[g];
@@ -830,7 +858,7 @@
           );
           if (divHit > 0.35) wallHitSound = true;
 
-          // 2b. Left & right lower trapezoidal wall shoulders (bevel + vertical inner face)
+          // 2b. Left & right lower green funnel walls (upper bevel -> vertical side -> angled inlane ramp directly onto flippers!)
           const lsBevelHit = collideBallCapsule(
             ball,
             LEFT_SHOULDER.xOuter * aspect,
@@ -840,13 +868,32 @@
             0.002,
             0.78
           );
-          if (ball.y >= LEFT_SHOULDER.yBevelBot && ball.x - ball.r < LEFT_SHOULDER.xInner * aspect) {
+          if (
+            ball.y >= LEFT_SHOULDER.yBevelBot &&
+            ball.y <= LEFT_SHOULDER.yFunnelStart &&
+            ball.x - ball.r < LEFT_SHOULDER.xInner * aspect
+          ) {
             ball.x = LEFT_SHOULDER.xInner * aspect + ball.r;
             if (ball.vx < 0) {
-              ball.vx = -ball.vx * 0.75;
+              ball.vx = -ball.vx * 0.72;
               if (Math.abs(ball.vx) > 0.25) wallHitSound = true;
             }
           }
+          const lsFunnelHit = collideBallCapsule(
+            ball,
+            LEFT_SHOULDER.xInner * aspect,
+            LEFT_SHOULDER.yFunnelStart,
+            LEFT_SHOULDER.funnelEnd.x * aspect,
+            LEFT_SHOULDER.funnelEnd.y,
+            0.004,
+            0.48
+          );
+          // Solid lower-left wall below left flipper pivot so ball never sneaks behind funnel
+          if (ball.y > LEFT_SHOULDER.funnelEnd.y && ball.x - ball.r < LEFT_SHOULDER.funnelEnd.x * aspect) {
+            ball.x = LEFT_SHOULDER.funnelEnd.x * aspect + ball.r;
+            if (ball.vx < 0) ball.vx = -ball.vx * 0.65;
+          }
+
           const rsBevelHit = collideBallCapsule(
             ball,
             RIGHT_SHOULDER.xOuter * aspect,
@@ -859,15 +906,35 @@
           if (
             state.leftShootingLane &&
             ball.y >= RIGHT_SHOULDER.yBevelBot &&
+            ball.y <= RIGHT_SHOULDER.yFunnelStart &&
             ball.x + ball.r > RIGHT_SHOULDER.xInner * aspect
           ) {
             ball.x = RIGHT_SHOULDER.xInner * aspect - ball.r;
             if (ball.vx > 0) {
-              ball.vx = -ball.vx * 0.75;
+              ball.vx = -ball.vx * 0.72;
               if (Math.abs(ball.vx) > 0.25) wallHitSound = true;
             }
           }
-          if (Math.max(lsBevelHit, rsBevelHit) > 0.35) wallHitSound = true;
+          const rsFunnelHit = state.leftShootingLane
+            ? collideBallCapsule(
+                ball,
+                RIGHT_SHOULDER.xInner * aspect,
+                RIGHT_SHOULDER.yFunnelStart,
+                RIGHT_SHOULDER.funnelEnd.x * aspect,
+                RIGHT_SHOULDER.funnelEnd.y,
+                0.004,
+                0.48
+              )
+            : 0;
+          if (
+            state.leftShootingLane &&
+            ball.y > RIGHT_SHOULDER.funnelEnd.y &&
+            ball.x + ball.r > RIGHT_SHOULDER.funnelEnd.x * aspect
+          ) {
+            ball.x = RIGHT_SHOULDER.funnelEnd.x * aspect - ball.r;
+            if (ball.vx > 0) ball.vx = -ball.vx * 0.65;
+          }
+          if (Math.max(lsBevelHit, rsBevelHit, lsFunnelHit, rsFunnelHit) > 0.35) wallHitSound = true;
 
           // Track once ball exits shooting lane so one-way gate keeps it in active play
           if (ball.x + ball.r < DIVIDER_X0 * aspect) {
@@ -891,44 +958,49 @@
             }
           }
 
-          // 3. Lower flipper guide walls (left & right vertical posts + angled feed rails)
-          const lgHit1 = collideBallCapsule(
-            ball,
-            lgCxIso,
-            LEFT_GUIDE.topY + guideHalfW,
-            lgCxIso,
-            1.15,
-            guideHalfW,
-            0.68
-          );
-          const lgHit2 = collideBallCapsule(
-            ball,
-            lgCxIso,
-            LEFT_GUIDE.topY + guideHalfW,
-            LEFT_GUIDE.railEnd.x * aspect,
-            LEFT_GUIDE.railEnd.y,
-            guideHalfW,
-            0.55
-          );
-          const rgHit1 = collideBallCapsule(
-            ball,
-            rgCxIso,
-            RIGHT_GUIDE.topY + guideHalfW,
-            rgCxIso,
-            1.15,
-            guideHalfW,
-            0.68
-          );
-          const rgHit2 = collideBallCapsule(
-            ball,
-            rgCxIso,
-            RIGHT_GUIDE.topY + guideHalfW,
-            RIGHT_GUIDE.railEnd.x * aspect,
-            RIGHT_GUIDE.railEnd.y,
-            guideHalfW,
-            0.55
-          );
-          if (Math.max(lgHit1, lgHit2, rgHit1, rgHit2) > 0.45) wallHitSound = true;
+          // 3. Triangular slingshot kickers above the left & right inlanes
+          for (let si = 0; si < state.slingshots.length; si++) {
+            const sl = state.slingshots[si];
+            const ax = sl.a.x * aspect, ay = sl.a.y;
+            const bx = sl.b.x * aspect, by = sl.b.y;
+            const cx = sl.c.x * aspect, cy = sl.c.y;
+
+            // Active kicker hypotenuse A -> C: kicks ball energetically across & upward!
+            const cp = closestPointOnSegment(ball.x, ball.y, ax, ay, cx, cy);
+            const dx = ball.x - cp.x;
+            const dy = ball.y - cp.y;
+            const dist = Math.hypot(dx, dy);
+            const minDist = ball.r + 0.005;
+            if (dist < minDist && dist > 1e-6) {
+              const nx = dx / dist;
+              const ny = dy / dist;
+              ball.x = cp.x + nx * (minDist + 0.001);
+              ball.y = cp.y + ny * (minDist + 0.001);
+              const vn = ball.vx * nx + ball.vy * ny;
+              if (vn < 0) {
+                ball.vx -= 1.85 * vn * nx;
+                ball.vy -= 1.85 * vn * ny;
+              }
+              // Only fire the active slingshot kicker when hit from the inward-facing playfield side
+              const outwardSign = (si === 0 ? nx > 0.15 : nx < -0.15);
+              if (outwardSign) {
+                const kickSpd = clamp(Math.max(Math.hypot(ball.vx, ball.vy) * 1.15, 1.55), 1.48, 2.05);
+                const dirX = ball.vx * 0.35 + nx * kickSpd * 0.65;
+                const dirY = ball.vy * 0.35 + (ny - 0.18) * kickSpd * 0.65;
+                const mag = Math.hypot(dirX, dirY) || 1;
+                ball.vx = (dirX / mag) * kickSpd;
+                ball.vy = (dirY / mag) * kickSpd;
+                sl.pulse = 1.0;
+                sound.beep(330 + si * 50, 0.06, 'square', 0.055);
+                sound.beep(540 + si * 50, 0.05, 'triangle', 0.045);
+              }
+            }
+
+            // Passive back & bottom edges (A -> B and B -> C) guide ball smoothly down the inlane
+            const bHit1 = collideBallCapsule(ball, ax, ay, bx, by, 0.004, 0.62);
+            const bHit2 = collideBallCapsule(ball, bx, by, cx, cy, 0.004, 0.55);
+            if (Math.max(bHit1, bHit2) > 0.35) wallHitSound = true;
+          }
 
           // 4. Three blue thumper bumpers (energetic radial kick!)
           for (let i = 0; i < state.bumpers.length; i++) {
@@ -1018,10 +1090,10 @@
           );
           if (lfHit > 0.25 || rfHit > 0.25) flipperHitSound = true;
 
-          // 7. Track horizontal center crossings (x = 0.5) for completion condition!
+          // 7. Track crossings of horizontal center of the board (x = 0.5) for completion condition!
           const newXNorm = ball.x / aspect;
           if (!state.inLane && ((prevXNorm < 0.5 && newXNorm >= 0.5) || (prevXNorm > 0.5 && newXNorm <= 0.5))) {
-            state.visitCrossings += 1;
+            state.visitCrossings = (state.visitCrossings || 0) + 1;
           }
         }
 

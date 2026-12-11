@@ -20,68 +20,138 @@
   const LILY_W = 0.079;
   const LILY_BAYS = [0.132, 0.305, 0.478, 0.651, 0.824]; // 5 home lily pad centers
 
-  // Shared animated frog silhouette matching Slide 14 & Slide 26
+  // Shared animated frog silhouette (shaped clearly like a frog with bent muscular hind legs,
+  // angled front arms, webbed feet, tapered torso, and bulging eyes — not a turtle!)
   function drawFrog(ctx, cx, cy, size, fill, angle = 0, hopArc = 0) {
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(angle);
-    const scale = 1 + hopArc * 0.24;
+    const scale = 1 + hopArc * 0.22;
     ctx.scale(scale, scale);
 
-    const stretch = hopArc * size * 0.16;
-    const bodyRx = size * 0.27;
-    const bodyRy = size * 0.34;
-    const limbRx = size * 0.14;
-    const limbRy = size * 0.16;
+    const stretch = hopArc * 0.20;
+    const s = size;
 
-    // 4 limbs (back legs stretch backward during leap)
-    const limbs = [
-      [-bodyRx * 0.85, -bodyRy * 0.42 - stretch * 0.4],
-      [bodyRx * 0.85, -bodyRy * 0.42 - stretch * 0.4],
-      [-bodyRx * 0.85, bodyRy * 0.72 + stretch],
-      [bodyRx * 0.85, bodyRy * 0.72 + stretch]
-    ];
-    for (let i = 0; i < limbs.length; i++) {
+    // 1. Bent muscular hind legs (thighs angled out, calves folded back, webbed feet extending when hopping)
+    for (const side of [-1, 1]) {
+      const hipX = side * s * 0.15;
+      const hipY = s * 0.20;
+      const kneeX = side * s * (0.44 - hopArc * 0.08);
+      const kneeY = s * (0.14 + hopArc * 0.22);
+      const ankleX = side * s * (0.30 - hopArc * 0.06);
+      const ankleY = s * (0.38 + stretch * 0.75);
+      const footX = side * s * (0.46 - hopArc * 0.10);
+      const footY = s * (0.46 + stretch * 1.15);
+
+      // Thigh polygon
+      drawPolygon(
+        ctx,
+        [
+          [hipX, hipY - s * 0.09],
+          [kneeX, kneeY - s * 0.08],
+          [kneeX, kneeY + s * 0.10],
+          [hipX, hipY + s * 0.10]
+        ],
+        fill,
+        COLORS.strokeDark,
+        1
+      );
+      // Calf + webbed foot
+      drawPolygon(
+        ctx,
+        [
+          [kneeX - side * s * 0.05, kneeY],
+          [ankleX - side * s * 0.05, ankleY],
+          [footX + side * s * 0.07, footY],
+          [footX - side * s * 0.10, footY + s * 0.04],
+          [ankleX + side * s * 0.05, ankleY + s * 0.02],
+          [kneeX + side * s * 0.05, kneeY + s * 0.07]
+        ],
+        fill,
+        COLORS.strokeDark,
+        1
+      );
+    }
+
+    // 2. Angled front arms reaching slightly forward & outward
+    for (const side of [-1, 1]) {
+      const shX = side * s * 0.18;
+      const shY = -s * 0.14;
+      const elbX = side * s * 0.38;
+      const elbY = -s * (0.18 + hopArc * 0.08);
+      const handX = side * s * 0.34;
+      const handY = -s * (0.38 + hopArc * 0.12);
+      drawPolygon(
+        ctx,
+        [
+          [shX, shY - s * 0.06],
+          [elbX, elbY - s * 0.05],
+          [handX + side * s * 0.06, handY],
+          [handX - side * s * 0.06, handY],
+          [elbX - side * s * 0.07, elbY + s * 0.04],
+          [shX, shY + s * 0.06]
+        ],
+        fill,
+        COLORS.strokeDark,
+        1
+      );
+    }
+
+    // 3. Tapered pear-shaped frog body (wider shoulders, narrower waist, rounded snout)
+    drawPolygon(
+      ctx,
+      [
+        [0, -s * (0.45 + stretch * 0.18)],
+        [s * 0.21, -s * 0.32],
+        [s * 0.25, -s * 0.06],
+        [s * 0.22, s * 0.22],
+        [s * 0.10, s * 0.34],
+        [-s * 0.10, s * 0.34],
+        [-s * 0.22, s * 0.22],
+        [-s * 0.25, -s * 0.06],
+        [-s * 0.21, -s * 0.32]
+      ],
+      fill,
+      COLORS.strokeDark,
+      1.1
+    );
+
+    // 4. Two prominent bulging frog eyes near the front of the head
+    const eyeR = Math.max(2.2, s * 0.085);
+    const eyeY = -s * (0.28 + stretch * 0.10);
+    for (const side of [-1, 1]) {
+      const ex = side * s * 0.145;
       ctx.beginPath();
-      ctx.ellipse(limbs[i][0], limbs[i][1], limbRx, limbRy, 0, 0, Math.PI * 2);
-      ctx.fillStyle = fill;
+      ctx.arc(ex, eyeY, eyeR, 0, Math.PI * 2);
+      ctx.fillStyle = COLORS.white;
       ctx.fill();
       ctx.strokeStyle = COLORS.strokeDark;
       ctx.lineWidth = 1;
       ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(ex, eyeY - eyeR * 0.22, eyeR * 0.48, 0, Math.PI * 2);
+      ctx.fillStyle = '#000000';
+      ctx.fill();
     }
-
-    // Oval body
-    ctx.beginPath();
-    ctx.ellipse(0, 0, bodyRx, bodyRy, 0, 0, Math.PI * 2);
-    ctx.fillStyle = fill;
-    ctx.fill();
-    ctx.strokeStyle = COLORS.strokeDark;
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    // Head at front (-Y when facing up)
-    ctx.beginPath();
-    ctx.ellipse(0, -bodyRy * 1.05 - stretch * 0.25, limbRx * 1.05, limbRy * 1.05, 0, 0, Math.PI * 2);
-    ctx.fillStyle = fill;
-    ctx.fill();
-    ctx.strokeStyle = COLORS.strokeDark;
-    ctx.lineWidth = 1;
-    ctx.stroke();
 
     ctx.restore();
   }
 
-  function drawTopLilyBar(ctx, width, height, occupied, occupiedColor = COLORS.playerLime) {
+  function drawTopLilyBar(ctx, width, height, occupied, occupiedColor = COLORS.playerLime, waterColor = COLORS.tempestBlue) {
     const bx = BAND_LEFT * width;
     const bw = BAND_W * width;
     const by = TOP_BAR.y * height;
     const bh = TOP_BAR.h * height;
+    const topGroundH = bh * 0.24;
+    const bayTop = by + topGroundH;
+    const bayBot = by + bh;
 
+    // Dark green top ground spanning above and between the 5 lily pad bays
     drawPolygon(
       ctx,
-      [[bx, by], [bx + bw, by], [bx + bw, by + bh], [bx, by + bh]],
-      COLORS.frogNavy,
+      [[bx, by], [bx + bw, by], [bx + bw, bayBot], [bx, bayBot]],
+      '#274E13',
       COLORS.strokeDark,
       1
     );
@@ -89,16 +159,23 @@
     const lw = LILY_W * width;
     for (let i = 0; i < LILY_BAYS.length; i++) {
       const lx = LILY_BAYS[i] * width - lw / 2;
-      drawPolygon(
-        ctx,
-        [[lx, by], [lx + lw, by], [lx + lw, by + bh], [lx, by + bh]],
-        COLORS.tempestWeb,
-        COLORS.strokeDark,
-        1
-      );
+      // Water-colored lily pad bay seamlessly opening into the river below
+      ctx.fillStyle = waterColor;
+      ctx.fillRect(lx, bayTop, lw, bayBot - bayTop + 1.5);
+
+      // Bank outline along left, top, and right edges of the bay (open at bottom into river)
+      ctx.beginPath();
+      ctx.moveTo(lx, bayBot);
+      ctx.lineTo(lx, bayTop);
+      ctx.lineTo(lx + lw, bayTop);
+      ctx.lineTo(lx + lw, bayBot);
+      ctx.strokeStyle = COLORS.strokeDark;
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+
       if (occupied && occupied[i]) {
         const col = typeof occupied[i] === 'string' ? occupied[i] : occupiedColor;
-        drawFrog(ctx, LILY_BAYS[i] * width, by + bh * 0.54, bh * 0.78, col, 0, 0);
+        drawFrog(ctx, LILY_BAYS[i] * width, bayTop + (bayBot - bayTop) * 0.52, (bayBot - bayTop) * 0.86, col, 0, 0);
       }
     }
   }
@@ -140,7 +217,7 @@
 
   // 9 horizontal rows matching Slide 14
   const ROW_CENTERS = [
-    0.053, // Row 0: Lily pads
+    0.062, // Row 0: Lily pads (centered inside water coves below dark green top bank)
     0.163, // Row 1: River (upper)
     0.274, // Row 2: River (lower)
     0.378, // Row 3: Middle grass median
@@ -203,8 +280,127 @@
       riverItems: createRiverItems(),
       cars: createRoadCars(),
       bursts: [],
-      winFlashTimer: 0
+      winFlashTimer: 0,
+      waterTime: 0
     };
+  }
+
+  function drawRiverWater(ctx, width, height, waterTime = 0) {
+    const bx = BAND_LEFT * width;
+    const bw = BAND_W * width;
+    const riverTop = (TOP_BAR.y + TOP_BAR.h) * height;
+    const riverBot = (ROW_CENTERS[3] - LANE_H / 2) * height;
+    const riverH = riverBot - riverTop;
+
+    // Single continuous river water body spanning seamlessly from top bank to middle grass median
+    ctx.fillStyle = COLORS.tempestBlue;
+    ctx.fillRect(bx, riverTop, bw, riverH);
+
+    // Subtle drifting horizontal water ripple streaks for continuous water feel
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(bx, riverTop, bw, riverH);
+    ctx.clip();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.lineWidth = Math.max(1.2, height * 0.0022);
+    ctx.lineCap = 'round';
+    const rippleRows = [0.16, 0.36, 0.56, 0.76, 0.90];
+    for (let r = 0; r < rippleRows.length; r++) {
+      const ry = riverTop + riverH * rippleRows[r];
+      const dir = r % 2 === 0 ? 1 : -1;
+      const drift = ((waterTime * 22 * dir + r * 97) % bw + bw) % bw;
+      const segW = width * 0.045;
+      const spacing = width * 0.16;
+      for (let x = -spacing; x < bw + spacing; x += spacing) {
+        const sx = bx + ((x + drift) % (bw + spacing)) - segW;
+        ctx.beginPath();
+        ctx.moveTo(sx, ry);
+        ctx.quadraticCurveTo(sx + segW * 0.5, ry - 2.2, sx + segW, ry);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+
+    // Side and bottom border edges (top meets top bank & open water coves cleanly)
+    ctx.beginPath();
+    ctx.moveTo(bx, riverTop);
+    ctx.lineTo(bx, riverBot);
+    ctx.lineTo(bx + bw, riverBot);
+    ctx.lineTo(bx + bw, riverTop);
+    ctx.strokeStyle = COLORS.strokeDark;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+
+  function drawLogCylinder(ctx, cx, cy, iw, ih) {
+    const r = ih * 0.52;
+    const endRx = Math.min(r * 0.54, iw * 0.11);
+    const xLeft = cx - iw / 2 + endRx;
+    const xRight = cx + iw / 2 - endRx;
+
+    ctx.save();
+
+    // Cylindrical shaded bark barrel (lighter sunlit top, rich brown mid, darker underside)
+    const grad = ctx.createLinearGradient(0, cy - r, 0, cy + r);
+    grad.addColorStop(0.0, '#D9822B');
+    grad.addColorStop(0.28, '#C66F17');
+    grad.addColorStop(0.62, COLORS.joustBrown);
+    grad.addColorStop(1.0, '#6E3803');
+
+    ctx.beginPath();
+    ctx.ellipse(xLeft, cy, endRx, r, 0, Math.PI * 0.5, Math.PI * 1.5);
+    ctx.lineTo(xRight, cy - r);
+    ctx.ellipse(xRight, cy, endRx, r, 0, -Math.PI * 0.5, Math.PI * 0.5);
+    ctx.closePath();
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.strokeStyle = COLORS.strokeDark;
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+
+    // Subtle curved bark grain lines running along the cylinder length
+    ctx.strokeStyle = 'rgba(72, 34, 2, 0.42)';
+    ctx.lineWidth = 1;
+    const bodyW = xRight - xLeft;
+    for (const [oy, x0Frac, x1Frac] of [
+      [-0.45, 0.06, 0.62],
+      [-0.08, 0.24, 0.88],
+      [0.36, 0.10, 0.72]
+    ]) {
+      ctx.beginPath();
+      ctx.moveTo(xLeft + bodyW * x0Frac, cy + r * oy);
+      ctx.lineTo(xLeft + bodyW * x1Frac, cy + r * oy);
+      ctx.stroke();
+    }
+
+    // Highlight sheen stripe near top of cylinder
+    ctx.strokeStyle = 'rgba(255, 226, 173, 0.30)';
+    ctx.lineWidth = Math.max(1.2, r * 0.14);
+    ctx.beginPath();
+    ctx.moveTo(xLeft + bodyW * 0.08, cy - r * 0.56);
+    ctx.lineTo(xRight - bodyW * 0.10, cy - r * 0.56);
+    ctx.stroke();
+
+    // Elliptical cut-wood end cap on the right end to clearly read as a 3D cylinder
+    ctx.beginPath();
+    ctx.ellipse(xRight, cy, endRx, r, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#E0AF70';
+    ctx.fill();
+    ctx.strokeStyle = COLORS.strokeDark;
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+
+    // Concentric wood growth rings on the cut-wood end cap
+    ctx.strokeStyle = '#9E6224';
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.ellipse(xRight, cy, endRx * 0.58, r * 0.58, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(xRight, cy, Math.max(1.2, endRx * 0.22), Math.max(1.2, r * 0.22), 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.restore();
   }
 
   function drawCarArrow(ctx, cx, cy, w, h, dir, color) {
@@ -212,13 +408,13 @@
     const hh = h / 2;
     const d = dir >= 0 ? 1 : -1;
 
-    // 4 black rounded tires protruding above & below the car body (matching updated Slide 14)
-    const tireW = w * 0.23;
-    const tireH = h * 0.26;
-    const rearX = cx - d * hw * 0.60;
-    const frontX = cx + d * hw * 0.22;
+    // 4 black rounded tires protruding above & below the thicker car body
+    const tireW = w * 0.24;
+    const tireH = h * 0.24;
+    const rearX = cx - d * hw * 0.56;
+    const frontX = cx + d * hw * 0.24;
     for (const tx of [rearX, frontX]) {
-      for (const ty of [cy - hh * 0.92, cy + hh * 0.92]) {
+      for (const ty of [cy - hh * 0.88, cy + hh * 0.88]) {
         const x0 = tx - tireW / 2;
         const y0 = ty - tireH / 2;
         drawPolygon(
@@ -240,21 +436,35 @@
       }
     }
 
-    // Thick arrow car body polygon (#FF0000, #B45F06, #A64D79 matching Slide 14)
+    // Thicker chunky arrow-shaped car body polygon (#FF0000, #B45F06, #A64D79)
     drawPolygon(
       ctx,
       [
-        [cx - d * hw, cy - hh * 0.48],
-        [cx + d * hw * 0.42, cy - hh * 0.48],
-        [cx + d * hw * 0.42, cy - hh],
+        [cx - d * hw, cy - hh * 0.72],
+        [cx + d * hw * 0.44, cy - hh * 0.72],
+        [cx + d * hw * 0.44, cy - hh * 0.96],
         [cx + d * hw, cy],
-        [cx + d * hw * 0.42, cy + hh],
-        [cx + d * hw * 0.42, cy + hh * 0.48],
-        [cx - d * hw, cy + hh * 0.48]
+        [cx + d * hw * 0.44, cy + hh * 0.96],
+        [cx + d * hw * 0.44, cy + hh * 0.72],
+        [cx - d * hw, cy + hh * 0.72]
       ],
       color || COLORS.brightRed,
       COLORS.strokeDark,
-      1
+      1.1
+    );
+
+    // Subtle dark cabin windshield near the front to accentuate the thicker car silhouette
+    drawPolygon(
+      ctx,
+      [
+        [cx + d * hw * 0.08, cy - hh * 0.50],
+        [cx + d * hw * 0.34, cy - hh * 0.42],
+        [cx + d * hw * 0.34, cy + hh * 0.42],
+        [cx + d * hw * 0.08, cy + hh * 0.50]
+      ],
+      'rgba(12, 52, 61, 0.55)',
+      COLORS.strokeDark,
+      0.8
     );
   }
 
@@ -270,6 +480,8 @@
     createRiverItems,
     createRoadCars,
     drawCarPolygon: drawCarArrow,
+    drawLogCylinder,
+    drawRiverWater,
 
     mount(mainEl, handoff) {
       if (!window.froggerState) {
@@ -335,6 +547,7 @@
       }
 
       function update(dt) {
+        state.waterTime = (state.waterTime || 0) + dt;
         if (state.winFlashTimer > 0) {
           state.winFlashTimer = Math.max(0, state.winFlashTimer - dt);
           return;
@@ -468,14 +681,11 @@
         const bw = BAND_W * width;
         const lh = LANE_H * height;
 
-        // Top lily pad bar (Row 0)
-        drawTopLilyBar(ctx, width, height, state.occupied, COLORS.playerLime);
+        // Continuous river water spanning from top bank down to middle grass median
+        drawRiverWater(ctx, width, height, state.waterTime || 0);
 
-        // River lanes (Rows 1 & 2, #3C78D8)
-        for (const r of [1, 2]) {
-          const ry = (ROW_CENTERS[r] - LANE_H / 2) * height;
-          drawPolygon(ctx, [[bx, ry], [bx + bw, ry], [bx + bw, ry + lh], [bx, ry + lh]], COLORS.tempestBlue, COLORS.strokeDark, 1);
-        }
+        // Dark green top ground with water-colored lily pad bays opening into the river
+        drawTopLilyBar(ctx, width, height, state.occupied, COLORS.playerLime, COLORS.tempestBlue);
 
         // Middle safe median (Row 3, #93C47D)
         const midY = (ROW_CENTERS[3] - LANE_H / 2) * height;
@@ -499,25 +709,67 @@
           const ih = lh * 0.56;
 
           if (item.type === 'log') {
-            // 2 overlapping brown ovals matching Slide 14
-            for (const off of [-iw * 0.22, iw * 0.22]) {
-              ctx.beginPath();
-              ctx.ellipse(cx + off, cy, iw * 0.28, ih * 0.5, 0, 0, Math.PI * 2);
-              ctx.fillStyle = COLORS.joustBrown;
-              ctx.fill();
-              ctx.strokeStyle = COLORS.strokeDark;
-              ctx.lineWidth = 1;
-              ctx.stroke();
-            }
+            // 3D cylindrical wooden log with shaded bark and cut-wood growth-ring end cap
+            drawLogCylinder(ctx, cx, cy, iw, lh * 0.62);
           } else {
-            // 3 green oval turtles matching Slide 14 (submerge smoothly)
+            // 3 green turtles with small legs, paddling flippers, heads, and oval shells (submerge smoothly)
             const diveVal = Math.sin(item.divePhase);
             const alpha = diveVal < -0.82 ? 0.18 : diveVal < -0.55 ? 0.55 : 1.0;
+            const swimDir = item.speed >= 0 ? 1 : -1;
+            const paddle = Math.sin(item.divePhase * 4.5) * 0.16;
             ctx.save();
             ctx.globalAlpha = alpha;
             for (const off of [-iw * 0.34, 0, iw * 0.34]) {
+              const tx = cx + off;
+              const rx = iw * 0.125;
+              const ry = ih * 0.44;
+
+              // 4 small turtle legs protruding from beneath the shell
+              const legRx = rx * 0.34;
+              const legRy = ry * 0.36;
+              for (const lxSign of [-1, 1]) {
+                for (const lySign of [-1, 1]) {
+                  const legX = tx + lxSign * rx * 0.55 + paddle * rx * 0.3 * lySign;
+                  const legY = cy + lySign * ry * 0.92;
+                  ctx.beginPath();
+                  ctx.ellipse(legX, legY, legRx, legRy, lxSign * lySign * 0.45, 0, Math.PI * 2);
+                  ctx.fillStyle = COLORS.frogGreen;
+                  ctx.fill();
+                  ctx.strokeStyle = COLORS.strokeDark;
+                  ctx.lineWidth = 0.9;
+                  ctx.stroke();
+                }
+              }
+
+              // Small turtle head pointing in swimming direction
+              const headX = tx + swimDir * (rx + rx * 0.30);
+              const headRx = rx * 0.38;
+              const headRy = ry * 0.40;
               ctx.beginPath();
-              ctx.ellipse(cx + off, cy, iw * 0.145, ih * 0.5, 0, 0, Math.PI * 2);
+              ctx.ellipse(headX, cy, headRx, headRy, 0, 0, Math.PI * 2);
+              ctx.fillStyle = COLORS.frogGreen;
+              ctx.fill();
+              ctx.strokeStyle = COLORS.strokeDark;
+              ctx.lineWidth = 0.9;
+              ctx.stroke();
+
+              // Small tail at rear
+              const tailX = tx - swimDir * (rx + rx * 0.16);
+              drawPolygon(
+                ctx,
+                [
+                  [tx - swimDir * rx * 0.85, cy - ry * 0.18],
+                  [tailX, cy],
+                  [tx - swimDir * rx * 0.85, cy + ry * 0.18]
+                ],
+                COLORS.frogGreen,
+                COLORS.strokeDark,
+                0.8
+              );
+
+              // Oval green turtle shell on top
+              ctx.beginPath();
+              ctx.ellipse(tx, cy, rx, ry, 0, 0, Math.PI * 2);
               ctx.fillStyle = COLORS.frogGreen;
               ctx.fill();
               ctx.strokeStyle = COLORS.strokeDark;
@@ -528,10 +780,10 @@
           }
         }
 
-        // Multi-colored arrow cars with black tires on road lanes
+        // Thicker multi-colored arrow cars with black tires on road lanes
         for (let i = 0; i < state.cars.length; i++) {
           const c = state.cars[i];
-          drawCarArrow(ctx, c.x * width, ROW_CENTERS[c.row] * height, c.w * width, lh * 0.60, c.speed, c.color);
+          drawCarArrow(ctx, c.x * width, ROW_CENTERS[c.row] * height, c.w * width, lh * 0.78, c.speed, c.color);
         }
 
         // Bursts

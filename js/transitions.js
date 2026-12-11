@@ -264,6 +264,7 @@
       const envSnapshot = {
         plungerCompress: pinball.plungerCompress || 0,
         bumpers: (pinball.bumpers || []).map((b) => ({ x: b.x, y: b.y, pulse: b.pulse || 0 })),
+        slingshots: (pinball.slingshots || []).map((s) => ({ a: s.a, b: s.b, c: s.c, pulse: s.pulse || 0 })),
         targetGroups: (pinball.targetGroups || []).map((g) => ({
           resetTimer: g.resetTimer || 0,
           targets: g.targets.map((t) => ({ ...t }))
@@ -2535,7 +2536,7 @@
         ctx.fillRect(0, 0, width, height);
 
         // 1. Slide "Congratulations..." up off top & bring "Want to keep playing?" down into place
-        hs.drawBanner(ctx, width, height, 'Congratulations!  You have a high score!', -eased * height * 0.25);
+        hs.drawBanner(ctx, width, height, 'Congratulations!  You earned a high score!', -eased * height * 0.25);
         hs.drawBanner(ctx, width, height, 'Want to keep playing?', -(1 - eased) * height * 0.25);
 
         // 2. Slide on-screen keyboard down off bottom of screen
@@ -2623,11 +2624,8 @@
     ctx.save();
     ctx.globalAlpha = alpha;
 
-    // River (rows 1-2)
-    const riverTop = (fr.ROW_CENTERS[1] - fr.LANE_H * 0.55) * height;
-    const riverBot = (fr.ROW_CENTERS[2] + fr.LANE_H * 0.55) * height;
-    ctx.fillStyle = COLORS.frogNavy;
-    ctx.fillRect(bx, riverTop, bw, riverBot - riverTop);
+    // Continuous river water (connecting cleanly from top bank down to middle grass median)
+    fr.drawRiverWater(ctx, width, height, 0);
 
     // Middle grass median (row 3)
     const medY = (fr.ROW_CENTERS[3] - fr.LANE_H * 0.5) * height;
@@ -2648,23 +2646,23 @@
     }
     ctx.setLineDash([]);
 
-    shared.drawTopLilyBar(ctx, width, height, [false, false, false, false, false]);
+    shared.drawTopLilyBar(ctx, width, height, [false, false, false, false, false], COLORS.playerLime, COLORS.tempestBlue);
     shared.drawBottomBank(ctx, width, height);
     ctx.restore();
   }
 
   // =========================================================================
-  // 11. Targ -> Pac-Man (1.0s)
-  // - Morph Targ building grid into Pac-Man maze
-  // - Morph Wummel into Pac-Man keeping it as close as possible to its position
-  // - Morph the 3 remaining Targs into the 3 Pac-Man ghosts
+  // 11a. Targ -> Rally-X (1.0s)
+  // - Morph Targ building grid into Rally-X scrolling map & RADAR
+  // - Morph Wummel into yellow Rally-X car keeping it as close as possible
+  // - Morph the 3 remaining Targs into the 3 red Rally-X enemy cars
   // =========================================================================
-  transitions['targ->pacman'] = {
+  transitions['targ->rally-x'] = {
     duration: DEFAULT_TRANSITION_DURATION_SEC,
 
     prepare(fromEntry, toDef, size) {
       const targ = slides.targ;
-      const pm = slides.pacman;
+      const rx = slides.rallyX;
       const tState = window.targState || {
         wummel: { col: 5, row: 5, dir: 'L', speedMode: 'slow', wheelPhase: 0 },
         targs: []
@@ -2672,36 +2670,184 @@
 
       const W = size.width;
       const H = size.height;
-      const layout = pm.getMazeLayout(W, H);
       const wStartNx = targ.roadX(tState.wummel.col);
       const wStartNy = targ.roadY(tState.wummel.row);
       const dirMap = { U: 'up', D: 'down', L: 'left', R: 'right' };
       const wDirAngle = { U: -Math.PI / 2, D: Math.PI / 2, L: Math.PI, R: 0 }[tState.wummel.dir] || Math.PI;
-      const pmDir = dirMap[tState.wummel.dir] || 'left';
+      const rxDir = dirMap[tState.wummel.dir] || 'up';
+      const rxDirAngle = rx.DIRS[rxDir].angle;
 
-      // Snap Pac-Man to nearest valid corridor tile to Wummel's screen location
-      const pmTile = pm.findNearestCorridorTile(wStartNx, wStartNy, W, H);
-      const pmTargetNx = (layout.offsetX + pmTile.x * layout.cell) / W;
-      const pmTargetNy = (layout.offsetY + pmTile.y * layout.cell) / H;
+      // Choose nearest Rally-X road tile to Wummel's screen location in the initial viewport
+      const previewState = rx.createInitialRallyState();
+      const baseCam = rx.getCameraFor(previewState.player.x, previewState.player.y, W, H);
+      const clampedNx = Math.min(rx.VIEW_FRAC - 0.04, Math.max(0.04, wStartNx));
+      const pTile = rx.findNearestRoadTile(clampedNx, wStartNy, W, H, baseCam);
+      const finalCam = rx.getCameraFor(pTile.x, pTile.y, W, H);
 
-      // Pick up to 3 alive Targs (or fallback to top 3) to morph into the 3 Pac-Man ghosts
+      // Pick up to 3 remaining alive Targs to morph into the 3 red Rally-X enemy cars
       const aliveTargs = (tState.targs || []).filter((t) => t.alive).slice(0, 3);
       while (aliveTargs.length < 3) {
         aliveTargs.push({ col: 2 + aliveTargs.length * 3, row: 1, dir: 'D' });
       }
-      const ghostColors = [COLORS.ghostRed, COLORS.ghostOrange, COLORS.ghostPurple];
-      const ghostPairs = aliveTargs.map((t, i) => {
+      const enemyPairs = aliveTargs.map((t, i) => {
         const sx = targ.roadX(t.col);
         const sy = targ.roadY(t.row);
-        const tile = pm.findNearestCorridorTile(sx, sy, W, H, { x: pmTile.x, y: pmTile.y, minDist: 3.5 });
+        const targetTile = rx.findNearestRoadTile(
+          Math.min(rx.VIEW_FRAC - 0.04, Math.max(0.04, sx)),
+          sy,
+          W,
+          H,
+          finalCam,
+          { x: pTile.x, y: pTile.y, minDist: 3.5 }
+        );
+        const eDir = dirMap[t.dir] || 'down';
         return {
           startNx: sx,
           startNy: sy,
           startAngle: { U: -Math.PI / 2, D: Math.PI / 2, L: Math.PI, R: 0 }[t.dir] || Math.PI / 2,
+          tileX: targetTile.x,
+          tileY: targetTile.y,
+          dir: eDir,
+          endAngle: rx.DIRS[eDir].angle
+        };
+      });
+
+      previewState.player.x = pTile.x;
+      previewState.player.y = pTile.y;
+      previewState.player.dir = rxDir;
+      previewState.enemies = enemyPairs.map((ep) => ({ x: ep.tileX, y: ep.tileY, dir: ep.dir }));
+
+      const handoff = {
+        playerX: pTile.x,
+        playerY: pTile.y,
+        playerDir: rxDir,
+        enemies: enemyPairs.map((ep) => ({ x: ep.tileX, y: ep.tileY, dir: ep.dir }))
+      };
+
+      const render = (ctx, width, height, progress, eased) => {
+        ctx.fillStyle = COLORS.bgMain;
+        ctx.fillRect(0, 0, width, height);
+
+        const fadeOut = Math.max(0, 1 - eased);
+        const curCam = rx.getCameraFor(pTile.x, pTile.y, width, height);
+
+        // 1. Fade/morph Targ's 9x5 green building grid into Rally-X rounded buildings & RADAR
+        if (fadeOut > 0.01) {
+          ctx.save();
+          ctx.globalAlpha = fadeOut;
+          const sc = 1 - eased * 0.2;
+          for (let br = 0; br < targ.BUILDING_ROWS; br++) {
+            for (let bc = 0; bc < targ.BUILDING_COLS; bc++) {
+              const rect = targ.getBuildingRect(bc, br);
+              const cx = (rect.x + rect.w / 2) * width;
+              const cy = (rect.y + rect.h / 2) * height;
+              const hw = (rect.w * width * sc) / 2;
+              const hh = (rect.h * height * sc) / 2;
+              drawPolygon(ctx, [[cx - hw, cy - hh], [cx + hw, cy - hh], [cx + hw, cy + hh], [cx - hw, cy + hh]], COLORS.tempestWeb, COLORS.strokeDark, 1);
+            }
+          }
+          ctx.restore();
+        }
+        rx.drawRallyMapAndRadar(ctx, width, height, previewState, curCam, eased, progress * 3);
+
+        // 2. Morph the 3 remaining red Targs into the 3 red Rally-X enemy cars!
+        const targSize = height * 0.068;
+        const carSize = curCam.tileSize * 0.84;
+        for (let i = 0; i < enemyPairs.length; i++) {
+          const ep = enemyPairs[i];
+          const endPos = rx.worldToScreen(ep.tileX, ep.tileY, curCam, width, height);
+          const gx = lerp(ep.startNx * width, endPos.x, eased);
+          const gy = lerp(ep.startNy * height, endPos.y, eased);
+
+          if (fadeOut > 0.01) {
+            ctx.save();
+            ctx.globalAlpha = fadeOut;
+            targ.drawTarg(ctx, gx, gy, targSize * (1 - eased * 0.15), ep.startAngle);
+            ctx.restore();
+          }
+          if (eased > 0.05) {
+            ctx.save();
+            ctx.globalAlpha = eased;
+            rx.drawRallyCar(ctx, gx, gy, carSize * (0.75 + 0.25 * eased), ep.endAngle, COLORS.brightRed);
+            ctx.restore();
+          }
+        }
+
+        // 3. Morph yellow Wummel into yellow Rally-X car keeping it as close as possible!
+        const pEnd = rx.worldToScreen(pTile.x, pTile.y, curCam, width, height);
+        const px = lerp(wStartNx * width, pEnd.x, eased);
+        const py = lerp(wStartNy * height, pEnd.y, eased);
+
+        if (fadeOut > 0.01) {
+          ctx.save();
+          ctx.globalAlpha = fadeOut;
+          targ.drawWummel(ctx, px, py, height * 0.062, wDirAngle, 'slow', progress * 14);
+          ctx.restore();
+        }
+        if (eased > 0.05) {
+          ctx.save();
+          ctx.globalAlpha = eased;
+          rx.drawRallyCar(ctx, px, py, carSize * (0.75 + 0.25 * eased), rxDirAngle, COLORS.playerLime);
+          ctx.restore();
+        }
+      };
+
+      return { handoff, render };
+    }
+  };
+
+  // =========================================================================
+  // 11b. Rally-X -> Pac-Man (1.0s)
+  // - Morph Rally-X map & RADAR into Pac-Man maze
+  // - Morph yellow Rally-X car into yellow Pac-Man keeping it as close as possible
+  // - Morph the 3 red Rally-X enemy cars into the 3 Pac-Man ghosts
+  // =========================================================================
+  transitions['rally-x->pacman'] = {
+    duration: DEFAULT_TRANSITION_DURATION_SEC,
+
+    prepare(fromEntry, toDef, size) {
+      const rx = slides.rallyX;
+      const pm = slides.pacman;
+      const rState = window.rallyXState || rx.createInitialRallyState();
+
+      const W = size.width;
+      const H = size.height;
+      const layout = pm.getMazeLayout(W, H);
+      const camSnap = rx.getCameraFor(rState.player.x, rState.player.y, W, H);
+      const pScreen = rx.worldToScreen(rState.player.x, rState.player.y, camSnap, W, H);
+      const pStartNx = clamp(pScreen.x / W, 0.04, rx.VIEW_FRAC - 0.04);
+      const pStartNy = clamp(pScreen.y / H, 0.06, 0.94);
+      const pStartAngle = rState.player.angle !== undefined ? rState.player.angle : -Math.PI / 2;
+      const pmDir = pm.DIRS[rState.player.dir] ? rState.player.dir : 'left';
+
+      // Snapshot Rally-X state for fading background map
+      const rxSnap = {
+        player: { ...rState.player },
+        enemies: (rState.enemies || []).map((e) => ({ ...e })),
+        flags: (rState.flags || []).map((f) => ({ ...f })),
+        smokes: []
+      };
+
+      // Snap Pac-Man to nearest valid corridor tile to the Rally-X car's screen location
+      const pmTile = pm.findNearestCorridorTile(pStartNx, pStartNy, W, H);
+
+      // Morph the 3 red Rally-X enemy cars into the 3 Pac-Man ghosts
+      const enemiesSrc = (rState.enemies || []).slice(0, 3);
+      while (enemiesSrc.length < 3) {
+        enemiesSrc.push({ x: 4 + enemiesSrc.length * 6, y: 2, angle: Math.PI / 2 });
+      }
+      const ghostColors = [COLORS.ghostRed, COLORS.ghostOrange, COLORS.ghostPurple];
+      const ghostPairs = enemiesSrc.map((e, i) => {
+        const eScr = rx.worldToScreen(e.x, e.y, camSnap, W, H);
+        const sx = clamp(eScr.x / W, 0.04, rx.VIEW_FRAC - 0.04);
+        const sy = clamp(eScr.y / H, 0.06, 0.94);
+        const tile = pm.findNearestCorridorTile(sx, sy, W, H, { x: pmTile.x, y: pmTile.y, minDist: 3.5 });
+        return {
+          startNx: sx,
+          startNy: sy,
+          startAngle: e.angle !== undefined ? e.angle : Math.PI / 2,
           tileX: tile.x,
           tileY: tile.y,
-          endNx: (layout.offsetX + tile.x * layout.cell) / W,
-          endNy: (layout.offsetY + tile.y * layout.cell) / H,
           color: ghostColors[i]
         };
       });
@@ -2720,29 +2866,15 @@
 
         const fadeOut = Math.max(0, 1 - eased);
         const curLayout = pm.getMazeLayout(width, height);
+        const curCam = rx.getCameraFor(rxSnap.player.x, rxSnap.player.y, width, height);
 
-        // 1. Fade/shrink Targ's 9x5 green buildings out as Pac-Man's green maze morphs in
-        if (fadeOut > 0.01) {
-          ctx.save();
-          ctx.globalAlpha = fadeOut;
-          const sc = 1 - eased * 0.25;
-          for (let br = 0; br < targ.BUILDING_ROWS; br++) {
-            for (let bc = 0; bc < targ.BUILDING_COLS; bc++) {
-              const rect = targ.getBuildingRect(bc, br);
-              const cx = (rect.x + rect.w / 2) * width;
-              const cy = (rect.y + rect.h / 2) * height;
-              const hw = (rect.w * width * sc) / 2;
-              const hh = (rect.h * height * sc) / 2;
-              drawPolygon(ctx, [[cx - hw, cy - hh], [cx + hw, cy - hh], [cx + hw, cy + hh], [cx - hw, cy + hh]], COLORS.tempestWeb, COLORS.strokeDark, 1);
-            }
-          }
-          ctx.restore();
-        }
+        // 1. Cross-morph Rally-X buildings & RADAR into Pac-Man maze & pellets
+        rx.drawRallyMapAndRadar(ctx, width, height, rxSnap, curCam, fadeOut, progress * 3);
         drawPacmanMazePreview(ctx, width, height, pm, pelletsPreview, eased);
 
-        // 2. Morph the 3 remaining red Targs into the 3 Pac-Man ghosts!
+        // 2. Morph the 3 red Rally-X enemy cars into the 3 Pac-Man ghosts!
         const ghostR = curLayout.cell * 0.44;
-        const targSize = height * 0.068;
+        const carSize = curCam.tileSize * 0.84;
         for (let i = 0; i < ghostPairs.length; i++) {
           const gp = ghostPairs[i];
           const endX = curLayout.offsetX + gp.tileX * curLayout.cell;
@@ -2753,7 +2885,7 @@
           if (fadeOut > 0.01) {
             ctx.save();
             ctx.globalAlpha = fadeOut;
-            targ.drawTarg(ctx, gx, gy, targSize * (1 - eased * 0.2), gp.startAngle);
+            rx.drawRallyCar(ctx, gx, gy, carSize * (1 - eased * 0.2), gp.startAngle, COLORS.brightRed);
             ctx.restore();
           }
           if (eased > 0.05) {
@@ -2764,16 +2896,16 @@
           }
         }
 
-        // 3. Morph yellow Wummel into yellow Pac-Man keeping it as close as possible to its position!
+        // 3. Morph yellow Rally-X player car into yellow Pac-Man keeping it as close as possible!
         const pEndX = curLayout.offsetX + pmTile.x * curLayout.cell;
         const pEndY = curLayout.offsetY + pmTile.y * curLayout.cell;
-        const px = lerp(wStartNx * width, pEndX, eased);
-        const py = lerp(wStartNy * height, pEndY, eased);
+        const px = lerp(pStartNx * width, pEndX, eased);
+        const py = lerp(pStartNy * height, pEndY, eased);
 
         if (fadeOut > 0.01) {
           ctx.save();
           ctx.globalAlpha = fadeOut;
-          targ.drawWummel(ctx, px, py, height * 0.062, wDirAngle, 'slow', progress * 14);
+          rx.drawRallyCar(ctx, px, py, carSize, pStartAngle, COLORS.playerLime);
           ctx.restore();
         }
         if (eased > 0.05) {
@@ -2869,17 +3001,21 @@
         if (eased > 0.05) {
           ctx.save();
           ctx.globalAlpha = eased;
-          const itemH = fr.LANE_H * height * 0.72;
+          const itemH = fr.LANE_H * height * 0.62;
           for (let i = 0; i < riverPreview.length; i++) {
             const it = riverPreview[i];
-            const rx = (it.x - it.w / 2) * width;
-            const ry = fr.ROW_CENTERS[it.row] * height - itemH / 2;
+            const cx = it.x * width;
+            const cy = fr.ROW_CENTERS[it.row] * height;
             const rw = it.w * width;
-            drawPolygon(ctx, [[rx, ry], [rx + rw, ry], [rx + rw, ry + itemH], [rx, ry + itemH]], it.type === 'log' ? COLORS.joustBrown : COLORS.joustGreen, COLORS.strokeDark, 1);
+            if (it.type === 'log') {
+              fr.drawLogCylinder(ctx, cx, cy, rw, itemH);
+            } else {
+              drawPolygon(ctx, [[cx - rw / 2, cy - itemH / 2], [cx + rw / 2, cy - itemH / 2], [cx + rw / 2, cy + itemH / 2], [cx - rw / 2, cy + itemH / 2]], COLORS.frogGreen, COLORS.strokeDark, 1);
+            }
           }
           for (let i = 0; i < carsPreview.length; i++) {
             const c = carsPreview[i];
-            fr.drawCarPolygon(ctx, c.x * width, fr.ROW_CENTERS[c.row] * height, c.w * width, fr.LANE_H * height * 0.66, c.speed >= 0 ? 1 : -1, c.color);
+            fr.drawCarPolygon(ctx, c.x * width, fr.ROW_CENTERS[c.row] * height, c.w * width, fr.LANE_H * height * 0.78, c.speed >= 0 ? 1 : -1, c.color);
           }
           ctx.restore();
         }
@@ -2900,11 +3036,9 @@
             ctx.save();
             ctx.globalAlpha = eased;
             if (gm.kind === 'car') {
-              fr.drawCarPolygon(ctx, gx, gy, gm.targetW * width, fr.LANE_H * height * 0.66, gm.targetSpeed >= 0 ? 1 : -1, gm.targetColor);
+              fr.drawCarPolygon(ctx, gx, gy, gm.targetW * width, fr.LANE_H * height * 0.78, gm.targetSpeed >= 0 ? 1 : -1, gm.targetColor);
             } else {
-              const rw = gm.targetW * width;
-              const rh = fr.LANE_H * height * 0.72;
-              drawPolygon(ctx, [[gx - rw / 2, gy - rh / 2], [gx + rw / 2, gy - rh / 2], [gx + rw / 2, gy + rh / 2], [gx - rw / 2, gy + rh / 2]], COLORS.joustBrown, COLORS.strokeDark, 1);
+              fr.drawLogCylinder(ctx, gx, gy, gm.targetW * width, fr.LANE_H * height * 0.62);
             }
             ctx.restore();
           }
@@ -2977,14 +3111,19 @@
           ctx.globalAlpha = fadeOut;
           for (let i = 0; i < carsSnap.length; i++) {
             const c = carsSnap[i];
-            fr.drawCarPolygon(ctx, c.x * width, fr.ROW_CENTERS[c.row] * height, c.w * width, fr.LANE_H * height * 0.66, c.speed >= 0 ? 1 : -1, c.color);
+            fr.drawCarPolygon(ctx, c.x * width, fr.ROW_CENTERS[c.row] * height, c.w * width, fr.LANE_H * height * 0.78, c.speed >= 0 ? 1 : -1, c.color);
           }
-          const itemH = fr.LANE_H * height * 0.72;
+          const itemH = fr.LANE_H * height * 0.62;
           for (let i = 0; i < riverSnap.length; i++) {
             const it = riverSnap[i];
-            const rx = (it.x - it.w / 2) * width;
-            const ry = fr.ROW_CENTERS[it.row] * height - itemH / 2;
-            drawPolygon(ctx, [[rx, ry], [rx + it.w * width, ry], [rx + it.w * width, ry + itemH], [rx, ry + itemH]], it.type === 'log' ? COLORS.joustBrown : COLORS.joustGreen, COLORS.strokeDark, 1);
+            const cx = it.x * width;
+            const cy = fr.ROW_CENTERS[it.row] * height;
+            const rw = it.w * width;
+            if (it.type === 'log') {
+              fr.drawLogCylinder(ctx, cx, cy, rw, itemH);
+            } else {
+              drawPolygon(ctx, [[cx - rw / 2, cy - itemH / 2], [cx + rw / 2, cy - itemH / 2], [cx + rw / 2, cy + itemH / 2], [cx - rw / 2, cy + itemH / 2]], COLORS.frogGreen, COLORS.strokeDark, 1);
+            }
           }
           ctx.restore();
         }
@@ -3077,6 +3216,10 @@
         };
       });
 
+      const allyCol = (pCell.col === 1 && pCell.row === 4) ? 7 : 1;
+      const allyTarget = wow.cellToNorm(allyCol, 4);
+      const previewStars = wow.createInitialWizardOfWorState(pCell.col, pCell.row, pFacing).stars;
+
       const handoff = {
         playerX: pTarget.x,
         playerY: pTarget.y,
@@ -3103,9 +3246,14 @@
           ctx.restore();
         }
 
-        // 2. Fade in Wizard of Wor green dungeon maze
+        // 2. Fade in Wizard of Wor starry space background, green dungeon maze, and blue AI astronaut
         if (eased > 0.01) {
+          wow.drawStarfield(ctx, width, height, previewStars, progress * 2, eased);
           wow.drawMaze(ctx, width, height, eased);
+          ctx.save();
+          ctx.globalAlpha = eased;
+          wow.drawAstronaut(ctx, allyTarget.x * width, allyTarget.y * height, height * 0.138, 1, 0, 'right', 0, false, wow.BLUE_ASTRONAUT_PALETTE);
+          ctx.restore();
         }
 
         // 3. Morph remaining Joust enemy knights into blue Burwor monsters
@@ -3172,8 +3320,12 @@
 
       const enemiesSnap = (wState.enemies || []).map((e) => {
         const ep = wow.gridToNorm(e.gx, e.gy);
-        return { x: ep.x, y: ep.y, color: e.color, facing: e.facing, animPhase: e.animPhase, stealthAlpha: e.stealthAlpha };
+        return { x: ep.x, y: ep.y, color: e.color, facing: e.facing, dir: e.dir, animPhase: e.animPhase, stealthAlpha: e.stealthAlpha };
       });
+      const allySnap = wState.ally
+        ? { ...wow.gridToNorm(wState.ally.gx, wState.ally.gy), facing: wState.ally.facing, dir: wState.ally.dir, walkPhase: wState.ally.walkPhase }
+        : null;
+      const starsSnap = wState.stars || [];
 
       const handoff = {
         playerX: targetPlayerX,
@@ -3186,15 +3338,19 @@
 
         const fadeOut = Math.max(0, 1 - eased);
 
-        // 1. Fade out Wizard of Wor dungeon maze & any remaining monsters
+        // 1. Fade out Wizard of Wor starry background, dungeon maze, blue ally, & remaining monsters
         if (fadeOut > 0.01) {
+          wow.drawStarfield(ctx, width, height, starsSnap, (wState.starClock || 0) + progress, fadeOut);
           wow.drawMaze(ctx, width, height, fadeOut);
           ctx.save();
           ctx.globalAlpha = fadeOut;
           const monsterSize = height * 0.132;
           for (let i = 0; i < enemiesSnap.length; i++) {
             const en = enemiesSnap[i];
-            wow.drawWorMonster(ctx, en.x * width, en.y * height, monsterSize, en.color, en.facing, en.animPhase, en.stealthAlpha);
+            wow.drawWorMonster(ctx, en.x * width, en.y * height, monsterSize, en.color, en.facing, en.animPhase, en.stealthAlpha, en.dir);
+          }
+          if (allySnap) {
+            wow.drawAstronaut(ctx, allySnap.x * width, allySnap.y * height, height * 0.138, allySnap.facing, allySnap.walkPhase, allySnap.dir, 0, false, wow.BLUE_ASTRONAUT_PALETTE);
           }
           ctx.restore();
         }
@@ -3222,6 +3378,379 @@
           robShared.drawRobotronHero(ctx, px, py, height * 0.128, progress * 12, pFacing);
           ctx.restore();
         }
+      };
+
+      return { handoff, render };
+    }
+  };
+
+  // =========================================================================
+  // 15. Robotron: 2048 -> Track and Field (110m hurdles) (1.0s)
+  // Simultaneously:
+  // - Morph Robotron yellow player into crouched yellow Track & Field hurdler
+  // - Fade out all remaining Robotron enemies (Grunts, Electrodes, Humans, Lasers)
+  // - Slide Robotron instructions ("Fire with: ASWD") up off top of screen while
+  //   sliding Track & Field instructions down from the top
+  // - Fade in the two Track & Field lanes (CPU + Player)
+  // =========================================================================
+  transitions['robotron->track-and-field'] = {
+    duration: DEFAULT_TRANSITION_DURATION_SEC,
+
+    prepare() {
+      const rob = slides.robotron;
+      const robShared = window.ArcadeMashup.robotronShared;
+      const tf = slides.trackAndField;
+      const rState = window.robotronState || {
+        player: { x: 0.50, y: 0.48, facingX: 1, walkPhase: 0 },
+        grunts: [],
+        electrodes: [],
+        humans: [],
+        lasers: []
+      };
+
+      const pStartX = rState.player ? rState.player.x : 0.50;
+      const pStartY = rState.player ? rState.player.y : 0.48;
+      const pFacing = (rState.player && rState.player.facingX < 0) ? -1 : 1;
+
+      const gruntsSnap = (rState.grunts || []).map((g) => ({ ...g }));
+      const electrodesSnap = (rState.electrodes || []).map((e) => ({ ...e }));
+      const humansSnap = (rState.humans || []).map((h) => ({ ...h }));
+      const lasersSnap = (rState.lasers || []).map((l) => ({ ...l }));
+
+      const tfPreview = tf.createInitialTrackState();
+      const targetRunnerX = tf.RUNNER_SCREEN_X;
+      const targetRunnerGroundY = tf.PLAYER_TRACK_Y + tf.TRACK_H * 0.68;
+      const targetRunnerCenterY = targetRunnerGroundY - 0.055; // crouched torso center
+
+      const handoff = { fromRobotron: true };
+
+      const render = (ctx, width, height, progress, eased) => {
+        ctx.fillStyle = COLORS.bgMain;
+        ctx.fillRect(0, 0, width, height);
+
+        const fadeOut = Math.max(0, 1 - eased);
+
+        // 1. Fade in Track & Field CPU lane (with blue crouched CPU runner) & Player lane (without player yet)
+        if (eased > 0.01) {
+          ctx.save();
+          ctx.globalAlpha = eased;
+          tf.drawTrackLane(
+            ctx,
+            width,
+            height,
+            tf.CPU_TRACK_Y,
+            'CPU',
+            0,
+            tfPreview.cpu.hurdles,
+            COLORS.blue1,
+            tfPreview.cpu,
+            true
+          );
+          tf.drawTrackLane(
+            ctx,
+            width,
+            height,
+            tf.PLAYER_TRACK_Y,
+            'Player',
+            0,
+            tfPreview.hurdles,
+            COLORS.playerLime,
+            tfPreview,
+            false
+          );
+          ctx.restore();
+        }
+
+        // 2. Fade out all remaining Robotron enemies, electrodes, humans, and lasers
+        if (fadeOut > 0.01) {
+          ctx.save();
+          ctx.globalAlpha = fadeOut;
+          const elecR = height * 0.042;
+          for (let i = 0; i < electrodesSnap.length; i++) {
+            const e = electrodesSnap[i];
+            rob.drawElectrode(ctx, e.x * width, e.y * height, elecR, e.phase);
+          }
+          const humanH = height * 0.095;
+          for (let i = 0; i < humansSnap.length; i++) {
+            const h = humansSnap[i];
+            rob.drawFamilyHuman(ctx, h.x * width, h.y * height, humanH, h.phase);
+          }
+          const gruntH = height * 0.13;
+          for (let i = 0; i < gruntsSnap.length; i++) {
+            const g = gruntsSnap[i];
+            rob.drawGrunt(ctx, g.x * width, g.y * height, gruntH, g.stepPhase);
+          }
+          robShared.drawRobotronLasers(ctx, lasersSnap, width, height);
+          ctx.restore();
+        }
+
+        // 3. Slide Robotron instructions ("Fire with: ASWD") UP off the top of the screen
+        if (fadeOut > 0.01) {
+          ctx.save();
+          ctx.translate(0, -eased * height * 0.24);
+          robShared.drawRobotronBanner(ctx, width, height);
+          ctx.restore();
+        }
+
+        // 4. Slide Track & Field instructions DOWN from above the top of the screen
+        tf.drawTrackBanner(ctx, width, height, -(1 - eased) * height * 0.24);
+
+        // 5. Morph yellow Robotron character into crouched yellow Track & Field hurdler at starting line
+        const curX = lerp(pStartX, targetRunnerX, eased) * width;
+        const curCenterY = lerp(pStartY, targetRunnerCenterY, eased) * height;
+        const curGroundY = lerp(pStartY + 0.06, targetRunnerGroundY, eased) * height;
+        if (fadeOut > 0.01) {
+          ctx.save();
+          ctx.globalAlpha = fadeOut;
+          robShared.drawRobotronHero(ctx, curX, curCenterY, height * 0.128, progress * 10, pFacing);
+          ctx.restore();
+        }
+        if (eased > 0.05) {
+          ctx.save();
+          ctx.globalAlpha = eased;
+          tf.drawRunnerPolygon(ctx, curX, curGroundY, height * 0.235, 0.4, false, 0, COLORS.playerLime, 0);
+          ctx.restore();
+        }
+      };
+
+      return { handoff, render };
+    }
+  };
+
+  // =========================================================================
+  // Shared helper: Large waving American flag on a short pole passing left -> right
+  // =========================================================================
+  function drawAmericanFlagOnPole(ctx, poleX, flagTopY, flagW, flagH, wavePhase) {
+    const segs = 16;
+    const stripeH = flagH / 13;
+    const cantonW = flagW * 0.40;
+    const cantonH = stripeH * 7;
+    const waveAt = (u) => Math.sin(u * Math.PI * 2.4 - wavePhase) * flagH * 0.032 * u;
+
+    ctx.save();
+
+    // 1. Short flag pole extending slightly above & below the flag with golden finial
+    const poleW = Math.max(7, flagH * 0.032);
+    const poleTop = flagTopY - flagH * 0.06;
+    const poleBot = flagTopY + flagH + flagH * 0.24;
+    drawPolygon(
+      ctx,
+      [
+        [poleX - poleW / 2, poleTop],
+        [poleX + poleW / 2, poleTop],
+        [poleX + poleW / 2, poleBot],
+        [poleX - poleW / 2, poleBot]
+      ],
+      '#D9D9D9',
+      COLORS.strokeDark,
+      1.2
+    );
+    ctx.beginPath();
+    ctx.arc(poleX, poleTop - poleW * 0.55, poleW * 0.85, 0, Math.PI * 2);
+    ctx.fillStyle = COLORS.qixGold;
+    ctx.fill();
+    ctx.strokeStyle = COLORS.strokeDark;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // 2. 13 alternating red & white wavy horizontal stripes
+    const leftX = poleX + poleW * 0.45;
+    for (let s = 0; s < 13; s++) {
+      const y0 = flagTopY + s * stripeH;
+      const y1 = y0 + stripeH + 0.5;
+      ctx.beginPath();
+      for (let i = 0; i <= segs; i++) {
+        const u = i / segs;
+        const px = leftX + u * flagW;
+        const py = y0 + waveAt(u);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      for (let i = segs; i >= 0; i--) {
+        const u = i / segs;
+        const px = leftX + u * flagW;
+        const py = y1 + waveAt(u);
+        ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fillStyle = s % 2 === 0 ? COLORS.redBase : COLORS.white;
+      ctx.fill();
+    }
+
+    // 3. Navy blue canton covering upper-left 7 stripes
+    const cSegs = 8;
+    ctx.beginPath();
+    for (let i = 0; i <= cSegs; i++) {
+      const u = (i / cSegs) * 0.40;
+      const px = leftX + u * flagW;
+      const py = flagTopY + waveAt(u);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    for (let i = cSegs; i >= 0; i--) {
+      const u = (i / cSegs) * 0.40;
+      const px = leftX + u * flagW;
+      const py = flagTopY + cantonH + waveAt(u);
+      ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = '#0B2D71';
+    ctx.fill();
+
+    // 4. Crisp white 5-point star polygons inside the canton (5 rows x 6/5 staggered = classic starry canton)
+    const starR = Math.max(3, cantonH * 0.062);
+    const drawStar5 = (sx, sy, r) => {
+      const pts = [];
+      for (let k = 0; k < 10; k++) {
+        const rad = k % 2 === 0 ? r : r * 0.42;
+        const ang = -Math.PI / 2 + (k * Math.PI) / 5;
+        pts.push([sx + Math.cos(ang) * rad, sy + Math.sin(ang) * rad]);
+      }
+      drawPolygon(ctx, pts, COLORS.white, null, 0);
+    };
+    const starRows = 5;
+    for (let r = 0; r < starRows; r++) {
+      const cols = r % 2 === 0 ? 6 : 5;
+      const vFrac = (r + 0.75) / (starRows + 0.5);
+      for (let c = 0; c < cols; c++) {
+        const hFrac = r % 2 === 0 ? (c + 0.65) / 6.3 : (c + 1.15) / 6.3;
+        const u = hFrac * 0.40;
+        const sx = leftX + u * flagW;
+        const sy = flagTopY + vFrac * cantonH + waveAt(u);
+        drawStar5(sx, sy, starR);
+      }
+    }
+
+    // Crisp outer flag outline
+    ctx.beginPath();
+    for (let i = 0; i <= segs; i++) {
+      const u = i / segs;
+      const px = leftX + u * flagW;
+      const py = flagTopY + waveAt(u);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    for (let i = segs; i >= 0; i--) {
+      const u = i / segs;
+      const px = leftX + u * flagW;
+      const py = flagTopY + flagH + waveAt(u);
+      ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.strokeStyle = COLORS.strokeDark;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 17. Track and Field (110m hurdles) -> Track and Field (Long jump) (1.0s)
+  // - A large American flag on a short pole passes over the screen from left to right
+  // - All elements on the Hurdles slide fade out
+  // =========================================================================
+  transitions['track-and-field->track-and-field-long-jump'] = {
+    duration: DEFAULT_TRANSITION_DURATION_SEC,
+
+    prepare() {
+      const tf = slides.trackAndField;
+      const lj = slides.trackAndFieldLongJump;
+      const src = window.trackAndFieldState || tf.createInitialTrackState();
+      const snap = {
+        distance: src.distance,
+        standUp: src.standUp,
+        jumpY: src.jumpY,
+        stridePhase: src.stridePhase,
+        stumbleTimer: src.stumbleTimer,
+        cameraZoom: src.cameraZoom || 1,
+        finishFlashTimer: 0,
+        hurdles: (src.hurdles || []).map((h) => ({ ...h })),
+        cpu: {
+          ...src.cpu,
+          hurdles: (src.cpu && src.cpu.hurdles ? src.cpu.hurdles : []).map((h) => ({ ...h }))
+        }
+      };
+      const ljPreview = lj.createInitialLongJumpState();
+      const handoff = { fresh: true };
+
+      const render = (ctx, width, height, progress, eased) => {
+        ctx.fillStyle = COLORS.bgMain;
+        ctx.fillRect(0, 0, width, height);
+
+        const fadeOut = Math.max(0, 1 - progress * 1.25);
+        const fadeIn = clamp((progress - 0.35) / 0.65, 0, 1);
+
+        // 1. Fade out all elements on the 110m Hurdles slide (preserving its 2x finish zoom)
+        if (fadeOut > 0.01) {
+          ctx.save();
+          ctx.globalAlpha = fadeOut;
+          tf.drawTrackScene(ctx, width, height, snap);
+          ctx.restore();
+        }
+
+        // 2. Gently reveal the incoming Long Jump slide behind the passing flag
+        if (fadeIn > 0.01) {
+          lj.drawLongJumpScene(ctx, width, height, ljPreview, fadeIn);
+        }
+
+        // 3. Large American flag on a short pole passing left -> right over the screen
+        const flagH = height * 0.60;
+        const flagW = flagH * 1.58;
+        const poleX = lerp(-flagW - width * 0.08, width * 1.08, eased);
+        drawAmericanFlagOnPole(ctx, poleX, height * 0.14, flagW, flagH, progress * 10);
+      };
+
+      return { handoff, render };
+    }
+  };
+
+  // =========================================================================
+  // 18. Track and Field (Long jump) -> High scores (1.0s)
+  // - A large American flag on a short pole passes over the screen from left to right
+  // - All elements on the Long Jump slide fade out
+  // =========================================================================
+  transitions['track-and-field-long-jump->high-scores-entry'] = {
+    duration: DEFAULT_TRANSITION_DURATION_SEC,
+
+    prepare() {
+      const lj = slides.trackAndFieldLongJump;
+      const hs = slides.highScoresEntry;
+      const src = window.trackAndFieldLongJumpState || lj.createInitialLongJumpState();
+      const snap = {
+        ...src,
+        chargingAngle: false,
+        foulTimer: 0,
+        sandParticles: (src.sandParticles || []).map((p) => ({ ...p }))
+      };
+      const handoff = {};
+
+      const render = (ctx, width, height, progress, eased) => {
+        ctx.fillStyle = COLORS.bgMain;
+        ctx.fillRect(0, 0, width, height);
+
+        const fadeOut = Math.max(0, 1 - progress * 1.25);
+        const fadeIn = clamp((progress - 0.35) / 0.65, 0, 1);
+
+        // 1. Fade out all elements on the Long Jump slide
+        if (fadeOut > 0.01) {
+          lj.drawLongJumpScene(ctx, width, height, snap, fadeOut);
+        }
+
+        // 2. Gently reveal the incoming High Scores slide behind the passing flag
+        if (fadeIn > 0.01) {
+          ctx.save();
+          ctx.globalAlpha = fadeIn;
+          hs.drawBanner(ctx, width, height, 'Congratulations!  You earned a high score!', 0);
+          hs.drawScoreList(ctx, width, height, ['A', 'A', 'A'], 0.045, 0, 0);
+          hs.drawKeyboard(ctx, width, height, 0, 0, 0);
+          ctx.restore();
+        }
+
+        // 3. Large American flag on a short pole passing left -> right over the screen
+        const flagH = height * 0.60;
+        const flagW = flagH * 1.58;
+        const poleX = lerp(-flagW - width * 0.08, width * 1.08, eased);
+        drawAmericanFlagOnPole(ctx, poleX, height * 0.14, flagW, flagH, progress * 10);
       };
 
       return { handoff, render };

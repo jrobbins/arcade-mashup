@@ -8,6 +8,7 @@
     justPressed,
     codeJustPressed,
     getTypedKeys,
+    isPaused,
     sound,
     createHiDPICanvas,
     drawPolygon
@@ -67,14 +68,34 @@
     ctx.restore();
   }
 
+  function getKeyboardLayout(width, height, yOffsetPx = 0) {
+    return {
+      startX: width * 0.415,
+      startY: height * 0.375 + yOffsetPx,
+      stepX: width * 0.043,
+      stepY: height * 0.105,
+      boxW: width * 0.042,
+      boxH: height * 0.092
+    };
+  }
+
+  function hitTestKeyboard(px, py, width, height) {
+    const { startX, startY, stepX, stepY, boxW, boxH } = getKeyboardLayout(width, height, 0);
+    for (let r = 0; r < KEYBOARD_ROWS.length; r++) {
+      for (let c = 0; c < KEYBOARD_ROWS[r].length; c++) {
+        const x0 = startX + c * stepX;
+        const y0 = startY + r * stepY;
+        if (px >= x0 && px <= x0 + boxW && py >= y0 && py <= y0 + boxH) {
+          return { row: r, col: c, ch: KEYBOARD_ROWS[r][c] };
+        }
+      }
+    }
+    return null;
+  }
+
   function drawKeyboard(ctx, width, height, keyRow, keyCol, yOffsetPx = 0) {
-    // Positioned on the RIGHT half of Slide 18 (to the right of the #1..#8 High Scores list)
-    const startX = width * 0.415;
-    const startY = height * 0.375 + yOffsetPx;
-    const stepX = width * 0.043;
-    const stepY = height * 0.105;
-    const boxW = width * 0.042;
-    const boxH = height * 0.092;
+    // Positioned on the RIGHT half of Slide 26 (to the right of the #1..#8 High Scores list)
+    const { startX, startY, stepX, stepY, boxW, boxH } = getKeyboardLayout(width, height, yOffsetPx);
     const fontSize = Math.round(Math.max(18, Math.min(width * 0.030, height * 0.060)));
 
     ctx.save();
@@ -142,11 +163,36 @@
     ctx.restore();
   }
 
+  function getMenuLayout(width, height, xOffsetPx = 0) {
+    return {
+      boxX: width * 0.375 + xOffsetPx,
+      boxW: width * 0.48,
+      boxH: height * 0.175,
+      ys: [height * 0.21, height * 0.465, height * 0.72]
+    };
+  }
+
+  function hitTestMenu(px, py, width, height) {
+    const { boxX, boxW, boxH, ys } = getMenuLayout(width, height, 0);
+    for (let i = 0; i < MENU_OPTIONS.length; i++) {
+      const y = ys[i];
+      if (px >= boxX && px <= boxX + boxW && py >= y && py <= y + boxH) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  function getCanvasPoint(canvas, surface, e) {
+    const rect = canvas.getBoundingClientRect();
+    const { width, height } = surface.getSize();
+    const rx = rect.width > 0 ? (e.clientX - rect.left) * (width / rect.width) : 0;
+    const ry = rect.height > 0 ? (e.clientY - rect.top) * (height / rect.height) : 0;
+    return { x: rx, y: ry, width, height };
+  }
+
   function drawMenuChoices(ctx, width, height, selectedIndex, xOffsetPx = 0, blinkActive = false, blinkPhase = 0) {
-    const boxX = width * 0.375 + xOffsetPx;
-    const boxW = width * 0.48;
-    const boxH = height * 0.175;
-    const ys = [height * 0.21, height * 0.465, height * 0.72];
+    const { boxX, boxW, boxH, ys } = getMenuLayout(width, height, xOffsetPx);
     const pad = Math.max(10, height * 0.022);
     const fontSize = Math.round(Math.max(20, Math.min(width * 0.036, height * 0.064)));
 
@@ -262,6 +308,38 @@
         }
       }
 
+      // Mouse hover & click support on the on-screen keyboard
+      function onMouseMove(e) {
+        if (isPaused() || state.confirmed) {
+          surface.canvas.style.cursor = 'default';
+          return;
+        }
+        const pt = getCanvasPoint(surface.canvas, surface, e);
+        const hit = hitTestKeyboard(pt.x, pt.y, pt.width, pt.height);
+        if (hit) {
+          state.keyRow = hit.row;
+          state.keyCol = hit.col;
+          surface.canvas.style.cursor = 'pointer';
+        } else {
+          surface.canvas.style.cursor = 'default';
+        }
+      }
+
+      function onMouseDown(e) {
+        if (e.button !== 0 || isPaused() || state.confirmed) return;
+        sound.unlock();
+        const pt = getCanvasPoint(surface.canvas, surface, e);
+        const hit = hitTestKeyboard(pt.x, pt.y, pt.width, pt.height);
+        if (hit) {
+          state.keyRow = hit.row;
+          state.keyCol = hit.col;
+          applyCharSelection(hit.ch);
+        }
+      }
+
+      surface.canvas.addEventListener('mousemove', onMouseMove);
+      surface.canvas.addEventListener('mousedown', onMouseDown);
+
       function update(dt) {
         state.pulseClock += dt;
         if (state.confirmed) return;
@@ -303,7 +381,7 @@
         ctx.fillStyle = COLORS.bgMain;
         ctx.fillRect(0, 0, width, height);
 
-        drawBanner(ctx, width, height, 'Congratulations!  You have a high score!', 0);
+        drawBanner(ctx, width, height, 'Congratulations!  You earned a high score!', 0);
         drawScoreList(ctx, width, height, state.initials, 0.045, state.cursorSlot, state.pulseClock);
         drawKeyboard(ctx, width, height, state.keyRow, state.keyCol, 0);
       }
@@ -319,6 +397,9 @@
         },
         render,
         unmount() {
+          surface.canvas.removeEventListener('mousemove', onMouseMove);
+          surface.canvas.removeEventListener('mousedown', onMouseDown);
+          surface.canvas.style.cursor = 'default';
           surface.destroy();
         }
       };
@@ -344,6 +425,42 @@
 
       const surface = createHiDPICanvas(mainEl);
 
+      function confirmMenuSelection() {
+        state.menuSelecting = true;
+        state.menuBlinkTimer = 1.0; // Blink selected option for 1 second before jumping
+        sound.beep(740, 0.14, 'triangle', 0.055);
+      }
+
+      // Mouse hover & click support on the 3 menu choices
+      function onMouseMove(e) {
+        if (isPaused() || state.menuSelecting) {
+          surface.canvas.style.cursor = 'default';
+          return;
+        }
+        const pt = getCanvasPoint(surface.canvas, surface, e);
+        const hitIdx = hitTestMenu(pt.x, pt.y, pt.width, pt.height);
+        if (hitIdx >= 0) {
+          state.menuIndex = hitIdx;
+          surface.canvas.style.cursor = 'pointer';
+        } else {
+          surface.canvas.style.cursor = 'default';
+        }
+      }
+
+      function onMouseDown(e) {
+        if (e.button !== 0 || isPaused() || state.menuSelecting) return;
+        sound.unlock();
+        const pt = getCanvasPoint(surface.canvas, surface, e);
+        const hitIdx = hitTestMenu(pt.x, pt.y, pt.width, pt.height);
+        if (hitIdx >= 0) {
+          state.menuIndex = hitIdx;
+          confirmMenuSelection();
+        }
+      }
+
+      surface.canvas.addEventListener('mousemove', onMouseMove);
+      surface.canvas.addEventListener('mousedown', onMouseDown);
+
       function update(dt) {
         if (state.menuSelecting) {
           state.menuBlinkTimer = Math.max(0, state.menuBlinkTimer - dt);
@@ -359,9 +476,7 @@
         }
 
         if (justPressed.Space || codeJustPressed.Enter || codeJustPressed.NumpadEnter) {
-          state.menuSelecting = true;
-          state.menuBlinkTimer = 1.0; // Blink selected option for 1 second before jumping
-          sound.beep(740, 0.14, 'triangle', 0.055);
+          confirmMenuSelection();
         }
       }
 
@@ -400,6 +515,9 @@
         },
         render,
         unmount() {
+          surface.canvas.removeEventListener('mousemove', onMouseMove);
+          surface.canvas.removeEventListener('mousedown', onMouseDown);
+          surface.canvas.style.cursor = 'default';
           surface.destroy();
         }
       };

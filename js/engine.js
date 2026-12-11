@@ -76,8 +76,13 @@
   let anyKeyJustPressed = false;
   let textInputCapture = false;
   let typedKeys = [];
+  let activeSlideId = '';
+  let slideJumpDigits = '';
+  let slideJumpTimestamp = 0;
+  const SLIDE_JUMP_TIMEOUT_MS = 1800;
   let onPauseChange = null;
   let onAdvanceShortcut = null;
+  let onJumpToSlideShortcut = null;
 
   function clearJustPressed() {
     anyKeyJustPressed = false;
@@ -179,6 +184,40 @@
         sound.unlock();
         return;
       }
+    }
+
+    // Debugging shortcut: type two digits (e.g. 2 then 5) to jump directly to that 1-based slide number
+    if (!textInputCapture && !e.ctrlKey && !e.metaKey && !e.altKey && e.key && e.key.length === 1 && e.key >= '0' && e.key <= '9') {
+      const isNumpad = Boolean(e.code && e.code.startsWith('Numpad'));
+      const isRobotronSlide = activeSlideId === 'robotron' || activeSlideId === 'robotron-asteroids';
+      if (!isNumpad || !isRobotronSlide) {
+        e.preventDefault();
+        if (!e.repeat) {
+          const now = performance.now();
+          if (now - slideJumpTimestamp > SLIDE_JUMP_TIMEOUT_MS) {
+            slideJumpDigits = '';
+          }
+          slideJumpDigits += e.key;
+          slideJumpTimestamp = now;
+          if (slideJumpDigits.length >= 2) {
+            const targetSlideNum = parseInt(slideJumpDigits.slice(-2), 10);
+            slideJumpDigits = '';
+            if (typeof onJumpToSlideShortcut === 'function') {
+              if (paused) {
+                togglePause();
+              }
+              onJumpToSlideShortcut(targetSlideNum);
+            }
+          }
+          sound.unlock();
+        }
+        return;
+      }
+    }
+
+    // Reset partial two-digit jump buffer if another non-modifier key is pressed
+    if (e.key !== 'Shift' && e.key !== 'Control' && e.key !== 'Alt' && e.key !== 'Meta') {
+      slideJumpDigits = '';
     }
 
     if (e.code === 'KeyN' || e.key === 'n' || e.key === 'N') {
@@ -390,7 +429,53 @@
     }
 
     function syncTextCapture() {
+      activeSlideId = !transitioning && activeEntry && activeEntry.def ? activeEntry.def.id : '';
       textInputCapture = Boolean(!transitioning && activeEntry && activeEntry.def && activeEntry.def.captureTypedKeys);
+    }
+
+    function jumpToSlideNumber(slideNum) {
+      if (!Number.isInteger(slideNum) || slideNum < 1 || slideNum > slideDefs.length) {
+        return;
+      }
+      let targetIdx = slideNum - 1;
+      let hops = 0;
+      while (slideDefs[targetIdx] && slideDefs[targetIdx].redirectToTitle && hops < 5) {
+        const destTitle = slideDefs[targetIdx].redirectToTitle;
+        const found = slideDefs.findIndex((d) => d && !d.redirectToTitle && d.title === destTitle);
+        if (found < 0) break;
+        targetIdx = found;
+        hops++;
+      }
+      if (!slideDefs[targetIdx] || slideDefs[targetIdx].redirectToTitle) {
+        return;
+      }
+
+      if (customTransitionState) {
+        customTransitionState.surface.destroy();
+        customTransitionState.shell.slideEl.remove();
+        customTransitionState = null;
+      }
+      if (incomingEntry) {
+        incomingEntry.instance.unmount();
+        incomingEntry.slideEl.remove();
+        incomingEntry = null;
+      }
+      if (activeEntry) {
+        activeEntry.instance.unmount();
+        activeEntry.slideEl.remove();
+        activeEntry = null;
+      }
+
+      clearAllKeys();
+      transitioning = false;
+      transitionElapsed = 0;
+      elapsedInSlide = 0;
+      currentIndex = targetIdx;
+      activeEntry = mountSlideAtIndex(targetIdx);
+      activeEntry.slideEl.style.visibility = 'visible';
+      activeEntry.slideEl.style.transform = 'translateX(0%)';
+      activeEntry.countdownBar.style.height = '100%';
+      syncTextCapture();
     }
 
     function resolveTargetIndex(fromIndex, overrideTitle) {
@@ -512,6 +597,10 @@
       if (!transitioning && activeEntry) {
         startTransition();
       }
+    };
+
+    onJumpToSlideShortcut = (slideNum) => {
+      jumpToSlideNumber(slideNum);
     };
 
     function tick(timestamp) {

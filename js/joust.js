@@ -25,50 +25,56 @@
     { x: 0.850, y: 0.262, w: 0.165, h: 0.048 }
   ];
 
+  const FOOT_OFFSET = 0.075;
+
   const SPAWN_PADS = [
-    { x: 0.436, y: 0.214, padY: 0.262 },
-    { x: 0.178, y: 0.510, padY: 0.558 },
-    { x: 0.843, y: 0.302, padY: 0.350 },
-    { x: 0.490, y: 0.807, padY: 0.855 }
+    { x: 0.436, y: 0.262 - FOOT_OFFSET, padY: 0.262 },
+    { x: 0.178, y: 0.558 - FOOT_OFFSET, padY: 0.558 },
+    { x: 0.843, y: 0.350 - FOOT_OFFSET, padY: 0.350 },
+    { x: 0.490, y: 0.855 - FOOT_OFFSET, padY: 0.855 }
   ];
 
   const LAVA_Y = 0.905;
   const TARGET_KNIGHTS_DEFEATED = 10;
   const RESPAWN_RISE_DUR = 0.75;
 
-  function makeEnemy(x, y, facing = 1) {
+  function makeEnemy(x, y, facing = 1, spawnPad = null) {
     return {
-      x,
-      y,
-      vx: facing * 0.16,
+      x: spawnPad ? spawnPad.x : x,
+      y: spawnPad ? spawnPad.padY - FOOT_OFFSET : y,
+      vx: spawnPad ? 0 : facing * 0.16,
       vy: 0,
       facing,
       wingPhase: Math.random() * 6,
+      legPhase: 0,
       flapTimer: 0.2 + Math.random() * 0.4,
       targetY: 0.2 + Math.random() * 0.5,
-      grounded: false
+      grounded: Boolean(spawnPad),
+      spawnTimer: spawnPad ? RESPAWN_RISE_DUR : 0,
+      spawnPadY: spawnPad ? spawnPad.padY : null
     };
   }
 
   function createInitialJoustState() {
+    const startPad = SPAWN_PADS[0];
     return {
       player: {
-        x: 0.435,
-        y: 0.175,
+        x: startPad.x,
+        y: startPad.padY - FOOT_OFFSET,
         vx: 0,
         vy: 0,
         facing: 1,
-        grounded: false,
+        grounded: true,
         wingFlap: 0,
         legPhase: 0,
-        invulnTimer: 0.9,
-        respawnTimer: 0,
-        respawnPadY: 0.262
+        invulnTimer: RESPAWN_RISE_DUR + 0.9,
+        respawnTimer: RESPAWN_RISE_DUR,
+        respawnPadY: startPad.padY
       },
       enemies: [
-        // 2 purple/deep-blue buzzard riders matching Slide 16 (left flying, bottom-right standing)
-        makeEnemy(0.18, 0.37, 1),
-        makeEnemy(0.68, 0.78, 1)
+        // 2 purple/deep-blue buzzard riders spawning from pads rising from 0 height to full height
+        makeEnemy(0, 0, 1, SPAWN_PADS[1]),
+        makeEnemy(0, 0, -1, SPAWN_PADS[2])
       ],
       eggs: [],
       bursts: [],
@@ -150,19 +156,30 @@
     const rx = size * 0.56;
     const ry = size * 0.42;
 
-    // Legs (visible standing/running when grounded, tucked cleanly when flying like Slide 16)
+    // Tall ostrich/buzzard legs when standing/walking on a platform (tucked when flying)
     if (grounded) {
-      const stride = Math.sin(legPhase) * size * 0.16;
-      const legLen = size * 0.46;
+      const stride = Math.sin(legPhase) * size * 0.22;
+      const legLen = size * 0.78;
+      const hipY = cy + ry * 0.62;
+      const footY = hipY + legLen;
       ctx.save();
       ctx.strokeStyle = neckColor;
-      ctx.lineWidth = Math.max(3, size * 0.11);
+      ctx.lineWidth = Math.max(3, size * 0.115);
       ctx.lineCap = 'butt';
       ctx.beginPath();
-      ctx.moveTo(cx - rx * 0.28, cy + ry * 0.65);
-      ctx.lineTo(cx - rx * 0.28 - stride, cy + ry * 0.65 + legLen);
-      ctx.moveTo(cx + rx * 0.28, cy + ry * 0.65);
-      ctx.lineTo(cx + rx * 0.28 + stride, cy + ry * 0.65 + legLen);
+      ctx.moveTo(cx - rx * 0.28, hipY);
+      ctx.lineTo(cx - rx * 0.28 - stride, footY);
+      ctx.moveTo(cx + rx * 0.28, hipY);
+      ctx.lineTo(cx + rx * 0.28 + stride, footY);
+      ctx.stroke();
+
+      // Small forward-pointing bird feet resting on the platform
+      ctx.lineWidth = Math.max(2.2, size * 0.08);
+      ctx.beginPath();
+      ctx.moveTo(cx - rx * 0.28 - stride - f * size * 0.05, footY);
+      ctx.lineTo(cx - rx * 0.28 - stride + f * size * 0.14, footY);
+      ctx.moveTo(cx + rx * 0.28 + stride - f * size * 0.05, footY);
+      ctx.lineTo(cx + rx * 0.28 + stride + f * size * 0.14, footY);
       ctx.stroke();
       ctx.restore();
     }
@@ -305,6 +322,8 @@
           if (typeof handoff.playerY === 'number') fresh.player.y = Math.max(0.10, Math.min(0.76, handoff.playerY));
           fresh.player.vx = 0;
           fresh.player.vy = 0;
+          fresh.player.grounded = false;
+          fresh.player.respawnTimer = 0;
           fresh.player.invulnTimer = 1.0;
         }
         Object.assign(state, fresh);
@@ -378,7 +397,7 @@
           pad = safePads[Math.floor(Math.random() * safePads.length)];
         }
         p.x = pad.x;
-        p.y = pad.padY - 0.048;
+        p.y = pad.padY - FOOT_OFFSET;
         p.vx = 0;
         p.vy = 0;
         p.grounded = true;
@@ -388,6 +407,17 @@
         p.invulnTimer = RESPAWN_RISE_DUR + 1.2;
         sound.beep(150, 0.18, 'sawtooth', 0.05);
         sound.beep(480, 0.16, 'triangle', 0.04);
+      }
+
+      function pickEnemySpawnPad() {
+        const p = state.player;
+        const candidates = SPAWN_PADS.filter((sp) => {
+          const farFromPlayer = Math.hypot(p.x - sp.x, p.y - sp.y) > 0.14;
+          const padFree = state.enemies.every((e) => (e.spawnTimer || 0) <= 0 || Math.abs(e.x - sp.x) > 0.05 || Math.abs((e.spawnPadY || 0) - sp.padY) > 0.05);
+          return farFromPlayer && padFree;
+        });
+        const pool = candidates.length > 0 ? candidates : SPAWN_PADS;
+        return pool[state.wave % pool.length];
       }
 
       function update(dt) {
@@ -401,7 +431,7 @@
           p.vx = 0;
           p.vy = 0;
           p.grounded = true;
-          p.y = p.respawnPadY - 0.048;
+          p.y = p.respawnPadY - FOOT_OFFSET;
         } else {
           // Horizontal acceleration & glide (Arrow keys or A/D)
           const accel = p.grounded ? 1.15 : 0.72;
@@ -426,7 +456,7 @@
             sound.beep(420, 0.045, 'triangle', 0.04);
           }
 
-          applyPhysics(p, dt, 0.025, 0.048, 0.055);
+          applyPhysics(p, dt, 0.025, FOOT_OFFSET, 0.055);
           if (p.grounded && Math.abs(p.vx) > 0.02) {
             p.legPhase += Math.abs(p.vx) * dt * 32;
           }
@@ -440,6 +470,19 @@
         // Update enemy buzzard knights
         for (let i = state.enemies.length - 1; i >= 0; i--) {
           const e = state.enemies[i];
+          if ((e.spawnTimer || 0) > 0) {
+            e.spawnTimer = Math.max(0, e.spawnTimer - dt);
+            e.vx = 0;
+            e.vy = 0;
+            e.grounded = true;
+            e.y = (e.spawnPadY || 0.558) - FOOT_OFFSET;
+            if (e.spawnTimer <= 0) {
+              e.vx = e.facing * 0.16;
+              e.vy = -0.16;
+            }
+            continue;
+          }
+
           e.wingPhase += dt * 11;
           e.flapTimer -= dt;
 
@@ -458,7 +501,10 @@
             e.flapTimer = 0.28 + Math.random() * 0.3;
           }
 
-          applyPhysics(e, dt, 0.025, 0.045, 0.055);
+          applyPhysics(e, dt, 0.025, FOOT_OFFSET, 0.055);
+          if (e.grounded && Math.abs(e.vx) > 0.02) {
+            e.legPhase = (e.legPhase || 0) + Math.abs(e.vx) * dt * 28;
+          }
 
           // Prevent enemies from plunging into lava
           if (e.y > 0.80) {
@@ -521,14 +567,14 @@
           }
         }
 
-        // Keep enemy knights coming briskly until 10 knights are defeated
+        // Keep enemy knights coming briskly until 10 knights are defeated (rising from spawn pads!)
         if (state.enemies.length < 3 && (state.visitKnightsDefeated || 0) < TARGET_KNIGHTS_DEFEATED) {
           state.waveTimer += dt;
           if (state.waveTimer >= (state.enemies.length === 0 ? 0.55 : 1.8)) {
             state.waveTimer = 0;
             state.wave += 1;
-            const pad = SPAWN_PADS[state.wave % SPAWN_PADS.length];
-            state.enemies.push(makeEnemy(pad.x, pad.y - 0.04, state.wave % 2 === 0 ? 1 : -1));
+            const pad = pickEnemySpawnPad();
+            state.enemies.push(makeEnemy(0, 0, state.wave % 2 === 0 ? 1 : -1, pad));
             sound.beep(540, 0.10, 'triangle', 0.04);
           }
         }
@@ -580,28 +626,36 @@
           ctx.stroke();
         }
 
-        // Enemy buzzard knights (#1155CC + #B45F06 + white lance)
-        const riderSize = height * 0.072;
-        for (let i = 0; i < state.enemies.length; i++) {
-          const e = state.enemies[i];
-          const wingLift = 0.5 + 0.5 * Math.sin(e.wingPhase);
-          drawRider(ctx, e.x * width, e.y * height, riderSize, e.facing, false, wingLift, 0, e.grounded);
-        }
-
-        // Player yellow/cream ostrich knight (#EEFF41 + #FFE599 + white lance)
-        const p = state.player;
-        if ((p.respawnTimer || 0) > 0) {
-          // Rise up out of the spawn pad surface from 0 height to full height!
-          const riseFrac = Math.max(0, Math.min(1, 1 - p.respawnTimer / RESPAWN_RISE_DUR));
-          const padTopPx = (p.respawnPadY || 0.855) * height;
-          const fullRiderH = riderSize * 1.95;
+        // Helper: render a spawning knight rising out of a pad from 0 height to full height
+        function drawRisingRider(xNorm, yNorm, padYNorm, timer, facing, isPlayer, riderSize) {
+          const riseFrac = Math.max(0, Math.min(1, 1 - timer / RESPAWN_RISE_DUR));
+          const padTopPx = (padYNorm || 0.855) * height;
+          const fullRiderH = riderSize * 2.15;
           const riseOffsetPx = (1 - riseFrac) * fullRiderH;
           ctx.save();
           ctx.beginPath();
           ctx.rect(0, 0, width, padTopPx);
           ctx.clip();
-          drawRider(ctx, p.x * width, p.y * height + riseOffsetPx, riderSize, p.facing, true, 0, 0, true);
+          drawRider(ctx, xNorm * width, yNorm * height + riseOffsetPx, riderSize, facing, isPlayer, 0, 0, true);
           ctx.restore();
+        }
+
+        // Enemy buzzard knights (#0B5394 + #A64D79 + silver lance)
+        const riderSize = height * 0.072;
+        for (let i = 0; i < state.enemies.length; i++) {
+          const e = state.enemies[i];
+          if ((e.spawnTimer || 0) > 0) {
+            drawRisingRider(e.x, e.y, e.spawnPadY, e.spawnTimer, e.facing, false, riderSize);
+          } else {
+            const wingLift = 0.5 + 0.5 * Math.sin(e.wingPhase);
+            drawRider(ctx, e.x * width, e.y * height, riderSize, e.facing, false, wingLift, e.legPhase || 0, e.grounded);
+          }
+        }
+
+        // Player yellow/cream ostrich knight (#EEFF41 + #F1C232 + silver lance)
+        const p = state.player;
+        if ((p.respawnTimer || 0) > 0) {
+          drawRisingRider(p.x, p.y, p.respawnPadY, p.respawnTimer, p.facing, true, riderSize);
         } else {
           const blinkOff = p.invulnTimer > 0 && Math.floor(p.invulnTimer * 16) % 2 === 0;
           if (!blinkOff) {
