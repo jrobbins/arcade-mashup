@@ -131,6 +131,51 @@
     return false;
   }
 
+  function isPlayableEdgeCell(cells, x, y) {
+    if (!isSafeEdgeCell(cells, x, y)) return false;
+    // Must have at least one valid 4-way cardinal move (into unclaimed space or onto a safe edge)
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    for (let i = 0; i < 4; i++) {
+      const nx = x + dirs[i][0];
+      const ny = y + dirs[i][1];
+      if (nx < 0 || nx >= GW || ny < 0 || ny >= GH) continue;
+      if (cells[ny * GW + nx] === 0 || isSafeEdgeCell(cells, nx, ny)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function findNearestPlayableEdgeCell(cells, fromX, fromY) {
+    // Find the closest border/claimed cell directly 4-way adjacent to the open unclaimed region
+    let bestX = fromX;
+    let bestY = fromY;
+    let bestDistSq = Infinity;
+    let found = false;
+
+    for (let y = 0; y < GH; y++) {
+      for (let x = 0; x < GW; x++) {
+        const v = cells[y * GW + x];
+        if (v < 1 || v > 4) continue;
+        let touchesUnclaimed4Way = false;
+        if (x > 0 && cells[y * GW + (x - 1)] === 0) touchesUnclaimed4Way = true;
+        else if (x < GW - 1 && cells[y * GW + (x + 1)] === 0) touchesUnclaimed4Way = true;
+        else if (y > 0 && cells[(y - 1) * GW + x] === 0) touchesUnclaimed4Way = true;
+        else if (y < GH - 1 && cells[(y + 1) * GW + x] === 0) touchesUnclaimed4Way = true;
+        if (!touchesUnclaimed4Way) continue;
+
+        const dSq = (x - fromX) * (x - fromX) + (y - fromY) * (y - fromY);
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          bestX = x;
+          bestY = y;
+          found = true;
+        }
+      }
+    }
+    return found ? { x: bestX, y: bestY } : { x: fromX, y: fromY };
+  }
+
   // Distance from grid point (px, py) to segment (x1,y1)-(x2,y2)
   function pointToSegDistSq(px, py, x1, y1, x2, y2) {
     const dx = x2 - x1;
@@ -227,6 +272,11 @@
         p.drawing = false;
         p.x = p.startX;
         p.y = p.startY;
+        if (!isPlayableEdgeCell(state.cells, p.x, p.y)) {
+          const safe = findNearestPlayableEdgeCell(state.cells, p.x, p.y);
+          p.x = safe.x;
+          p.y = safe.y;
+        }
         p.invulnTimer = 1.2;
         sound.beep(150, 0.2, 'sawtooth', 0.05);
       }
@@ -331,6 +381,14 @@
           state.roundCompleted = true;
           state.winFlashTimer = 0.30;
           sound.beep(880, 0.2, 'triangle', 0.06);
+        } else if (!isPlayableEdgeCell(cells, p.x, p.y)) {
+          // If finishing the box embedded the player inside completed boxes, move them to the nearest active edge!
+          const safe = findNearestPlayableEdgeCell(cells, p.x, p.y);
+          p.x = safe.x;
+          p.y = safe.y;
+          p.startX = safe.x;
+          p.startY = safe.y;
+          spawnBurst(p.x, p.y, COLORS.playerLime, 6);
         }
       }
 
@@ -401,6 +459,13 @@
 
         const p = state.player;
         p.invulnTimer = Math.max(0, p.invulnTimer - dt);
+
+        // Safeguard: ensure the player can never remain embedded inside completed boxes
+        if (!p.drawing && !isPlayableEdgeCell(state.cells, p.x, p.y)) {
+          const safe = findNearestPlayableEdgeCell(state.cells, p.x, p.y);
+          p.x = safe.x;
+          p.y = safe.y;
+        }
 
         // Read single cardinal movement direction (Arrow keys or WASD)
         let dx = 0;

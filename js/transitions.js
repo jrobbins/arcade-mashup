@@ -3903,20 +3903,20 @@
   };
 
   // =========================================================================
-  // 19. Elevator Action -> High scores (1.0s, sequential 3-step transition)
-  // Step 1 (0.00..0.42): Player walks to the parked sports car on Floor 1 and jumps in
-  // Step 2 (0.42..0.78): The sports car drives off the screen to the right
-  // Step 3 (0.78..1.00): All elements of Elevator Action fade out
+  // 19. Elevator Action -> Super Sprint (1.0s, sequential 3-step transition)
+  // Step 1 (0.00..0.42): Player walks to the parked yellow sports car on Floor 1 and jumps in
+  // Step 2 (0.42..0.78): The yellow sports car drives off the screen to the right
+  // Step 3 (0.78..1.00): All elements of Elevator Action fade out into Super Sprint
   // =========================================================================
-  transitions['elevator-action->high-scores-entry'] = {
+  transitions['elevator-action->super-sprint'] = {
     duration: DEFAULT_TRANSITION_DURATION_SEC,
 
     prepare() {
       const ea = slides.elevatorAction;
-      const hs = slides.highScoresEntry;
+      const ss = slides.superSprint;
       const src = window.elevatorActionState || ea.createInitialElevatorState();
 
-      // Snapshot the Floor 1 lobby state (sports car is parked on the LEFT side of the elevator!)
+      // Snapshot the Floor 1 lobby state (yellow sports car is parked on the LEFT side of the elevator!)
       const startPlayerX = Math.max(ea.CAR_PARK_X + 0.14, Math.min(0.75, src.player ? src.player.x : 0.56));
       const snap = {
         ...src,
@@ -3942,6 +3942,7 @@
         bullets: [],
         bursts: []
       };
+      const ssPreview = ss.createInitialSuperSprintState();
       const handoff = {};
 
       const render = (ctx, width, height, progress) => {
@@ -3949,10 +3950,10 @@
         ctx.fillRect(0, 0, width, height);
 
         // Sequential timing:
-        // Phase 1a (0.00..0.28): Player walks LEFT toward the parked sports car on the left of the elevator
+        // Phase 1a (0.00..0.28): Player walks LEFT toward the parked yellow sports car on the left of the elevator
         // Phase 1b (0.28..0.42): Player leaps cleanly into the open sports car cockpit
-        // Phase 2  (0.42..0.78): Sports car accelerates and drives RIGHT off the right edge of screen
-        // Phase 3  (0.78..1.00): All elements of Elevator Action fade out into High scores
+        // Phase 2  (0.42..0.78): Yellow sports car accelerates and drives RIGHT off the right edge of screen
+        // Phase 3  (0.78..1.00): All elements of Elevator Action fade out into Super Sprint
         const walkT = clamp(progress / 0.28, 0, 1);
         const jumpT = clamp((progress - 0.28) / 0.14, 0, 1);
         const driveT = clamp((progress - 0.42) / 0.36, 0, 1);
@@ -3979,14 +3980,9 @@
         const wheelSpin = driveEased * 26;
         const sceneAlpha = Math.max(0, 1 - fadeT);
 
-        // Gently reveal High scores behind the final fade
+        // Gently reveal Super Sprint behind the final fade
         if (fadeT > 0.01) {
-          ctx.save();
-          ctx.globalAlpha = fadeT;
-          hs.drawBanner(ctx, width, height, 'Congratulations!  You earned a high score!', 0);
-          hs.drawScoreList(ctx, width, height, ['A', 'A', 'A'], 0.045, 0, 0);
-          hs.drawKeyboard(ctx, width, height, 0, 0, 0);
-          ctx.restore();
+          ss.drawSuperSprintScene(ctx, width, height, ssPreview, fadeT);
         }
 
         if (sceneAlpha > 0.01) {
@@ -4014,6 +4010,168 @@
             }
             ctx.restore();
           }
+        }
+      };
+
+      return { handoff, render };
+    }
+  };
+
+  // Helper: Draw a large waving black-and-white checkered racing flag on a pole
+  // dir = -1 when sweeping left (cloth trails to the right), +1 when sweeping right (cloth trails to the left)
+  function drawWavingCheckeredFlag(ctx, poleX, topY, flagW, flagH, dir, wavePhase) {
+    const cols = 8;
+    const rows = 5;
+    const trail = -dir; // Cloth trails opposite to sweep direction
+    const poleTilt = dir * 0.14;
+
+    ctx.save();
+    ctx.translate(poleX, topY + flagH * 0.5);
+    ctx.rotate(poleTilt);
+    ctx.translate(-poleX, -(topY + flagH * 0.5));
+
+    // Waving checkered cloth mesh (quads with traveling sinusoidal ripple)
+    const pt = (cFrac, rFrac) => {
+      const waveY = Math.sin(wavePhase - cFrac * 5.2 + rFrac * 0.8) * flagH * 0.095 * cFrac;
+      const waveX = Math.cos(wavePhase - cFrac * 4.0) * flagW * 0.025 * cFrac;
+      return [
+        poleX + trail * (cFrac * flagW) + waveX,
+        topY + rFrac * flagH + waveY
+      ];
+    };
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const c0 = c / cols;
+        const c1 = (c + 1) / cols;
+        const r0 = r / rows;
+        const r1 = (r + 1) / rows;
+        const p00 = pt(c0, r0);
+        const p10 = pt(c1, r0);
+        const p11 = pt(c1, r1);
+        const p01 = pt(c0, r1);
+
+        ctx.beginPath();
+        ctx.moveTo(p00[0], p00[1]);
+        ctx.lineTo(p10[0], p10[1]);
+        ctx.lineTo(p11[0], p11[1]);
+        ctx.lineTo(p01[0], p01[1]);
+        ctx.closePath();
+        ctx.fillStyle = (r + c) % 2 === 0 ? COLORS.white : '#000000';
+        ctx.fill();
+      }
+    }
+
+    // Crisp outer border around the checkered cloth
+    ctx.beginPath();
+    for (let c = 0; c <= cols; c++) {
+      const p = pt(c / cols, 0);
+      if (c === 0) ctx.moveTo(p[0], p[1]);
+      else ctx.lineTo(p[0], p[1]);
+    }
+    for (let r = 1; r <= rows; r++) {
+      const p = pt(1, r / rows);
+      ctx.lineTo(p[0], p[1]);
+    }
+    for (let c = cols - 1; c >= 0; c--) {
+      const p = pt(c / cols, 1);
+      ctx.lineTo(p[0], p[1]);
+    }
+    ctx.closePath();
+    ctx.strokeStyle = COLORS.strokeDark;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Flagpole with gold finial
+    const poleW = Math.max(6, flagH * 0.032);
+    ctx.fillStyle = '#EEEEEE';
+    ctx.strokeStyle = COLORS.strokeDark;
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(poleX - poleW * 0.5, topY - flagH * 0.06, poleW, flagH * 1.48);
+    ctx.strokeRect(poleX - poleW * 0.5, topY - flagH * 0.06, poleW, flagH * 1.48);
+
+    ctx.beginPath();
+    ctx.arc(poleX, topY - flagH * 0.08, poleW * 0.95, 0, Math.PI * 2);
+    ctx.fillStyle = COLORS.playerYellow;
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 20. Super Sprint -> High scores (1.5s, sequential 2-step transition)
+  // Step 1 (0.00..0.72): Wave a checkered flag across the screen to the left,
+  //                      then to the right, then back to the left
+  // Step 2 (0.72..1.00): All elements of Super Sprint fade out into High scores
+  // =========================================================================
+  transitions['super-sprint->high-scores-entry'] = {
+    duration: 1.5,
+
+    prepare() {
+      const ss = slides.superSprint;
+      const hs = slides.highScoresEntry;
+      const src = window.superSprintState || ss.createInitialSuperSprintState();
+
+      // Snapshot finishing positions of all cars on the circuit (with stoplight hidden)
+      const snap = {
+        ...src,
+        raceClock: Math.max(3.5, src.raceClock || 3.5),
+        cars: (src.cars || []).map((c) => ({ ...c })),
+        sparks: []
+      };
+      const handoff = {};
+
+      const render = (ctx, width, height, progress) => {
+        ctx.fillStyle = COLORS.bgMain;
+        ctx.fillRect(0, 0, width, height);
+
+        // Sequential phases:
+        // Phase 1 (0.00..0.72): Checkered flag waves LEFT (0.00..0.24), RIGHT (0.24..0.48), LEFT (0.48..0.72)
+        // Phase 2 (0.72..1.00): All elements of Super Sprint fade out cleanly into High scores
+        const fadeT = clamp((progress - 0.72) / 0.28, 0, 1);
+        const sceneAlpha = Math.max(0, 1 - fadeT);
+
+        if (fadeT > 0.01) {
+          ctx.save();
+          ctx.globalAlpha = fadeT;
+          hs.drawBanner(ctx, width, height, 'Congratulations!  You earned a high score!', 0);
+          hs.drawScoreList(ctx, width, height, ['A', 'A', 'A'], 0.045, 0, 0);
+          hs.drawKeyboard(ctx, width, height, 0, 0, 0);
+          ctx.restore();
+        }
+
+        if (sceneAlpha > 0.01) {
+          ss.drawSuperSprintScene(ctx, width, height, snap, sceneAlpha);
+        }
+
+        // Phase 1: Waving checkered flag passes across the screen left -> right -> left
+        if (progress < 0.74) {
+          const flagH = height * 0.50;
+          const flagW = flagH * 1.48;
+          const topY = height * 0.22;
+          const easeIO = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
+
+          let poleX;
+          let dir;
+          if (progress < 0.24) {
+            // Pass 1: Sweep to the LEFT
+            const t = easeIO(clamp(progress / 0.24, 0, 1));
+            poleX = lerp(width * 1.06, width * 0.06, t);
+            dir = -1;
+          } else if (progress < 0.48) {
+            // Pass 2: Sweep to the RIGHT
+            const t = easeIO(clamp((progress - 0.24) / 0.24, 0, 1));
+            poleX = lerp(width * 0.06, width * 0.94, t);
+            dir = 1;
+          } else {
+            // Pass 3: Sweep back to the LEFT off-screen
+            const t = easeIO(clamp((progress - 0.48) / 0.24, 0, 1));
+            poleX = lerp(width * 0.94, -flagW * 1.15, t);
+            dir = -1;
+          }
+
+          drawWavingCheckeredFlag(ctx, poleX, topY, flagW, flagH, dir, progress * 26);
         }
       };
 

@@ -19,10 +19,11 @@
   const ROAD_ROWS = 6;  // 0..5
   const TOTAL_TARGS = 10;
   const TARGET_REMAINING_TARGS = 3;
-  const MAX_BULLETS = 3;
+  const MAX_BULLETS = 1; // Only one arrow-shaped missile on screen at a time
 
-  const SLOW_SPEED = 1.65; // road intersections per second
-  const FAST_SPEED = 3.15;
+  const SLOW_SPEED = 1.65; // road intersections per second (1x)
+  const FAST_SPEED = SLOW_SPEED * 1.3; // 1.3x slow speed
+  const MISSILE_SPEED = FAST_SPEED * 1.2; // Only slightly faster than fast Wummel speed
 
   const DIRS = {
     U: { dx: 0, dy: -1, opp: 'D', angle: -Math.PI / 2 },
@@ -109,6 +110,32 @@
     ctx.restore();
   }
 
+  // Draw the player's arrow-shaped missile pointing in its direction of travel (matching Slide 20)
+  function drawMissile(ctx, cx, cy, size, angle) {
+    const len = size * 0.72;
+    const headW = size * 0.34;
+    const shaftW = size * 0.13;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
+    drawPolygon(
+      ctx,
+      [
+        [len * 0.58, 0],
+        [len * 0.04, -headW],
+        [len * 0.04, -shaftW],
+        [-len * 0.56, -shaftW],
+        [-len * 0.56, shaftW],
+        [len * 0.04, shaftW],
+        [len * 0.04, headW]
+      ],
+      COLORS.playerLime,
+      COLORS.strokeDark,
+      1
+    );
+    ctx.restore();
+  }
+
   // Draw a red Targ dart polygon (matching Slide 11 red arrow silhouette)
   function drawTarg(ctx, cx, cy, size, angle) {
     const len = size * 0.58;
@@ -183,11 +210,16 @@
     ROAD_COLS,
     ROAD_ROWS,
     TOTAL_TARGS,
+    SLOW_SPEED,
+    FAST_SPEED,
+    MISSILE_SPEED,
+    MAX_BULLETS,
     roadX,
     roadY,
     getBuildingRect,
     drawWummel,
     drawTarg,
+    drawMissile,
 
     mount(mainEl, handoff) {
       if (!window.targState) {
@@ -385,14 +417,14 @@
         else if (justPressed.ArrowLeft || codeJustPressed.KeyA) applyWummelDirectionInput('L');
         else if (justPressed.ArrowRight || codeJustPressed.KeyD) applyWummelDirectionInput('R');
 
-        // Fire bullets (Spacebar, up to 3 on screen at a time)
+        // Fire arrow-shaped missile (Spacebar, max 1 on screen at a time, slightly faster than fast Wummel)
         if (justPressed.Space && state.bullets.length < MAX_BULLETS) {
           const d = DIRS[w.dir];
           state.bullets.push({
-            col: w.col + d.dx * 0.25,
-            row: w.row + d.dy * 0.25,
+            col: d.dy !== 0 ? Math.round(w.col) : w.col + d.dx * 0.25,
+            row: d.dx !== 0 ? Math.round(w.row) : w.row + d.dy * 0.25,
             dir: w.dir,
-            speed: 9.0
+            speed: MISSILE_SPEED
           });
           sound.beep(760, 0.05, 'square', 0.045);
         }
@@ -593,17 +625,11 @@
           }
         }
 
-        // Yellow bullets (#EEFF41 matching Slide 11)
-        const bulletR = Math.max(4, height * 0.0095);
+        // Arrow-shaped missile (#EEFF41 matching updated Slide 20)
+        const missileSize = height * 0.046;
         for (let i = 0; i < state.bullets.length; i++) {
           const b = state.bullets[i];
-          ctx.beginPath();
-          ctx.arc(roadX(b.col) * width, roadY(b.row) * height, bulletR, 0, Math.PI * 2);
-          ctx.fillStyle = COLORS.playerLime;
-          ctx.fill();
-          ctx.strokeStyle = COLORS.strokeDark;
-          ctx.lineWidth = 1;
-          ctx.stroke();
+          drawMissile(ctx, roadX(b.col) * width, roadY(b.row) * height, missileSize, DIRS[b.dir].angle);
         }
 
         // Red Targ enemies (#FF0000 matching Slide 11)

@@ -7,6 +7,7 @@
     accentTeal: '#0097A7',
     white: '#FFFFFF',
     lightGrey: '#EEEEEE',
+    darkGrey: '#434343',
     cream: '#FFF2CC',
     playerYellow: '#FFFF00',
     playerLime: '#EEFF41',

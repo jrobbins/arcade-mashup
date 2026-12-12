@@ -133,7 +133,7 @@
 
     ctx.save();
 
-    // Sleek low-slung sports car body polygon (classic red/silver arcade convertible!)
+    // Sleek low-slung yellow sports car body polygon matching Slide 29 speaker notes
     drawPolygon(
       ctx,
       [
@@ -147,12 +147,26 @@
         [cx + hw, bodyBot - carH * 0.14],
         [cx + hw * 0.96, bodyBot]
       ],
-      COLORS.brightRed,
+      COLORS.playerYellow,
       COLORS.strokeDark,
       1.2
     );
 
-    // Racing stripe & headlight accent
+    // Side racing stripe along the yellow body
+    drawPolygon(
+      ctx,
+      [
+        [cx - hw * 0.92, bodyBot - carH * 0.24],
+        [cx + hw * 0.82, bodyBot - carH * 0.24],
+        [cx + hw * 0.82, bodyBot - carH * 0.15],
+        [cx - hw * 0.92, bodyBot - carH * 0.15]
+      ],
+      COLORS.darkGrey,
+      null,
+      0
+    );
+
+    // Bright white headlight accent on nose
     drawPolygon(
       ctx,
       [
@@ -161,7 +175,7 @@
         [cx + hw * 0.98, bodyBot - carH * 0.24],
         [cx + hw * 0.86, bodyBot - carH * 0.26]
       ],
-      COLORS.playerLime,
+      COLORS.white,
       COLORS.strokeDark,
       0.8
     );
