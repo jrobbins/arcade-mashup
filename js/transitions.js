@@ -1836,14 +1836,15 @@
   };
 
   // =========================================================================
-  // 6b. Street Fighter -> Rampage (1.0s, sequential 3-step transition)
+  // 6b. Street Fighter -> Rampage (2.0s, sequential 3-step transition)
   // Step 1 (0.00..0.28): Entire screen shakes like an earthquake
-  // Step 2 (0.28..0.54): All characters stop fighting and look to the upper left
-  // Step 3 (0.54..1.00): Camera zooms out to Rampage building scale & position;
+  // Step 2 (0.28..0.58): All characters stop fighting and look to the upper left,
+  //                      as the city continues to shake
+  // Step 3 (0.58..1.00): Camera zooms out to Rampage building scale & position;
   //                      fighting characters fade out
   // =========================================================================
   transitions['street-fighter->rampage'] = {
-    duration: DEFAULT_TRANSITION_DURATION_SEC,
+    duration: 2.0,
 
     prepare() {
       const sf = slides.streetFighter;
@@ -1870,19 +1871,24 @@
         ctx.fillStyle = COLORS.bgMain;
         ctx.fillRect(0, 0, width, height);
 
-        // Sequential timing:
-        // Phase 1 (0..0.28): Earthquake shake
-        // Phase 2 (0.28..0.54): Characters stop fighting & look up-left
-        // Phase 3 (0.54..1.00): Zoom out buildings to Rampage scale & fade out fighters
-        const shakeAmt = progress < 0.28 ? (1 - Math.abs(progress - 0.14) / 0.14) : 0;
-        const shakeX = shakeAmt > 0 ? Math.sin(progress * 140) * width * 0.012 * (0.4 + 0.6 * shakeAmt) : 0;
-        const shakeY = shakeAmt > 0 ? Math.cos(progress * 175) * height * 0.014 * (0.4 + 0.6 * shakeAmt) : 0;
+        // Sequential timing over 2.0s:
+        // Phase 1 (0.00..0.28): Earthquake shake
+        // Phase 2 (0.28..0.58): Characters stop fighting & look up-left while city continues shaking!
+        // Phase 3 (0.58..1.00): Zoom out buildings to Rampage scale & fade out fighters
+        let shakeAmt = 0;
+        if (progress < 0.58) {
+          shakeAmt = progress < 0.08 ? progress / 0.08 : 1.0;
+        } else if (progress < 0.72) {
+          shakeAmt = 1.0 - (progress - 0.58) / 0.14;
+        }
+        const shakeX = shakeAmt > 0 ? Math.sin(progress * 260) * width * 0.011 * shakeAmt : 0;
+        const shakeY = shakeAmt > 0 ? Math.cos(progress * 320) * height * 0.013 * shakeAmt : 0;
 
         const lookUpLeft = progress >= 0.28;
-        const zoomRaw = clamp((progress - 0.54) / 0.46, 0, 1);
+        const zoomRaw = clamp((progress - 0.58) / 0.42, 0, 1);
         const zoomT = zoomRaw < 0.5 ? 2 * zoomRaw * zoomRaw : 1 - Math.pow(-2 * zoomRaw + 2, 2) / 2;
         const fighterAlpha = clamp(1 - zoomRaw * 1.35, 0, 1);
-        const bannerAlpha = clamp(1 - clamp((progress - 0.28) / 0.26, 0, 1), 0, 1);
+        const bannerAlpha = clamp(1 - clamp((progress - 0.28) / 0.22, 0, 1), 0, 1);
 
         ctx.save();
         ctx.translate(shakeX, shakeY);
@@ -3807,52 +3813,208 @@
   };
 
   // =========================================================================
-  // 18. Track and Field (Long jump) -> High scores (1.0s)
-  // - A large American flag on a short pole passes over the screen from left to right
-  // - All elements on the Long Jump slide fade out
+  // 18. Track and Field (Long jump) -> Elevator Action (1.0s, sequential 3-step transition)
+  // Step 1 (0.00..0.34): All elements other than the player's character fade out
+  // Step 2 (0.34..0.66): The player's character pulls out a handgun
+  // Step 3 (0.66..1.00): The player's character morphs into the crouched Elevator Action spy
+  //                      on the rooftop as the building & rooftop fade in
   // =========================================================================
-  transitions['track-and-field-long-jump->high-scores-entry'] = {
+  transitions['track-and-field-long-jump->elevator-action'] = {
     duration: DEFAULT_TRANSITION_DURATION_SEC,
 
     prepare() {
       const lj = slides.trackAndFieldLongJump;
-      const hs = slides.highScoresEntry;
+      const ea = slides.elevatorAction;
       const src = window.trackAndFieldLongJumpState || lj.createInitialLongJumpState();
       const snap = {
         ...src,
+        phase: 'landed',
+        landCrouch: 1,
         chargingAngle: false,
         foulTimer: 0,
+        cameraZoom: src.cameraZoom || 2.0,
         sandParticles: (src.sandParticles || []).map((p) => ({ ...p }))
       };
-      const handoff = {};
+      const eaPreview = ea.createInitialElevatorState();
+      const handoff = { fresh: true };
 
-      const render = (ctx, width, height, progress, eased) => {
+      const render = (ctx, width, height, progress) => {
         ctx.fillStyle = COLORS.bgMain;
         ctx.fillRect(0, 0, width, height);
 
-        const fadeOut = Math.max(0, 1 - progress * 1.25);
-        const fadeIn = clamp((progress - 0.35) / 0.65, 0, 1);
+        // Sequential phases:
+        // 1 (0.00..0.34): Environment fades out, player's character remains fully visible
+        // 2 (0.34..0.66): Player's character pulls out a handgun
+        // 3 (0.66..1.00): Player's character morphs & glides into Elevator Action's crouched rooftop spy
+        const envFade = 1 - clamp(progress / 0.34, 0, 1);
+        const gunDrawFrac = clamp((progress - 0.34) / 0.32, 0, 1);
+        const morphT = clamp((progress - 0.66) / 0.34, 0, 1);
+        const morphEased = morphT < 0.5 ? 2 * morphT * morphT : 1 - Math.pow(-2 * morphT + 2, 2) / 2;
 
-        // 1. Fade out all elements on the Long Jump slide
-        if (fadeOut > 0.01) {
-          lj.drawLongJumpScene(ctx, width, height, snap, fadeOut);
+        // 1. Draw Elevator Action rooftop scene fading in during Step 3 (without player yet)
+        if (morphEased > 0.01) {
+          ea.drawElevatorActionScene(ctx, width, height, eaPreview, {
+            hidePlayer: true,
+            alpha: morphEased
+          });
         }
 
-        // 2. Gently reveal the incoming High Scores slide behind the passing flag
-        if (fadeIn > 0.01) {
+        // 2. During Steps 1 & 2, render the Long Jump scene fading out everything except the player + drawing handgun!
+        if (morphT <= 0.001) {
+          lj.drawLongJumpScene(ctx, width, height, snap, 1, {
+            envAlpha: envFade,
+            playerAlpha: 1,
+            gunDrawFrac
+          });
+        } else {
+          // Step 3: Smoothly morph squatting athlete with handgun -> crouched Elevator Action spy on rooftop!
+          const startZoom = snap.cameraZoom || 2.0;
+          const startH = height * 0.255 * startZoom;
+          const startX = width * 0.5;
+          const startGroundY = height * 0.5 + startH * 0.45;
+
+          const eaFloorH = height * ea.FLOOR_H_NORM;
+          const endH = eaFloorH * 0.62;
+          const endX = eaPreview.player.x * width;
+          const endGroundY = ea.floorToScreenY(eaPreview.player.floor, eaPreview.camFloor, height);
+
+          const curX = lerp(startX, endX, morphEased);
+          const curGroundY = lerp(startGroundY, endGroundY, morphEased);
+          const curH = lerp(startH, endH, morphEased);
+
+          const athleteAlpha = Math.max(0, 1 - morphEased);
+          if (athleteAlpha > 0.01) {
+            ctx.save();
+            ctx.globalAlpha = athleteAlpha;
+            lj.drawSandSquatAthlete(ctx, curX, curGroundY, curH, COLORS.playerLime, 1, 1);
+            ctx.restore();
+          }
+          if (morphEased > 0.01) {
+            ctx.save();
+            ctx.globalAlpha = morphEased;
+            ea.drawSpyAgent(ctx, curX, curGroundY, curH, 1, COLORS.playerLime, 0, 1, false, 0);
+            ctx.restore();
+          }
+        }
+      };
+
+      return { handoff, render };
+    }
+  };
+
+  // =========================================================================
+  // 19. Elevator Action -> High scores (1.0s, sequential 3-step transition)
+  // Step 1 (0.00..0.42): Player walks to the parked sports car on Floor 1 and jumps in
+  // Step 2 (0.42..0.78): The sports car drives off the screen to the right
+  // Step 3 (0.78..1.00): All elements of Elevator Action fade out
+  // =========================================================================
+  transitions['elevator-action->high-scores-entry'] = {
+    duration: DEFAULT_TRANSITION_DURATION_SEC,
+
+    prepare() {
+      const ea = slides.elevatorAction;
+      const hs = slides.highScoresEntry;
+      const src = window.elevatorActionState || ea.createInitialElevatorState();
+
+      // Snapshot the Floor 1 lobby state (sports car is parked on the LEFT side of the elevator!)
+      const startPlayerX = Math.max(ea.CAR_PARK_X + 0.14, Math.min(0.75, src.player ? src.player.x : 0.56));
+      const snap = {
+        ...src,
+        camFloor: 2.05,
+        missionIncompleteTimer: 0,
+        player: {
+          ...(src.player || {}),
+          x: startPlayerX,
+          floor: 1,
+          facing: -1,
+          crouchFrac: 0,
+          jumpH: 0,
+          walkPhase: 0,
+          shootTimer: 0,
+          inDoor: null,
+          folderTimer: 0,
+          invulnTimer: 0
+        },
+        elevators: (src.elevators || []).map((el) => ({ ...el })),
+        doors: (src.doors || []).map((d) => ({ ...d, openTimer: 0 })),
+        lamps: (src.lamps || []).map((lp) => ({ ...lp })),
+        enemies: [],
+        bullets: [],
+        bursts: []
+      };
+      const handoff = {};
+
+      const render = (ctx, width, height, progress) => {
+        ctx.fillStyle = COLORS.bgMain;
+        ctx.fillRect(0, 0, width, height);
+
+        // Sequential timing:
+        // Phase 1a (0.00..0.28): Player walks LEFT toward the parked sports car on the left of the elevator
+        // Phase 1b (0.28..0.42): Player leaps cleanly into the open sports car cockpit
+        // Phase 2  (0.42..0.78): Sports car accelerates and drives RIGHT off the right edge of screen
+        // Phase 3  (0.78..1.00): All elements of Elevator Action fade out into High scores
+        const walkT = clamp(progress / 0.28, 0, 1);
+        const jumpT = clamp((progress - 0.28) / 0.14, 0, 1);
+        const driveT = clamp((progress - 0.42) / 0.36, 0, 1);
+        const fadeT = clamp((progress - 0.78) / 0.22, 0, 1);
+
+        const inCar = progress >= 0.42;
+        const approachX = ea.CAR_PARK_X + 0.095;
+        if (!inCar) {
+          if (progress < 0.28) {
+            snap.player.x = lerp(startPlayerX, approachX, walkT);
+            snap.player.facing = approachX >= startPlayerX ? 1 : -1;
+            snap.player.jumpH = 0;
+            snap.player.walkPhase = walkT * 12;
+          } else {
+            snap.player.x = lerp(approachX, ea.CAR_PARK_X - 0.015, jumpT);
+            snap.player.facing = -1;
+            snap.player.jumpH = Math.sin(jumpT * Math.PI) * 0.095;
+          }
+        }
+
+        // Smooth acceleration off the right edge of the screen
+        const driveEased = driveT * driveT;
+        const carX = lerp(ea.CAR_PARK_X, 1.18, driveEased);
+        const wheelSpin = driveEased * 26;
+        const sceneAlpha = Math.max(0, 1 - fadeT);
+
+        // Gently reveal High scores behind the final fade
+        if (fadeT > 0.01) {
           ctx.save();
-          ctx.globalAlpha = fadeIn;
+          ctx.globalAlpha = fadeT;
           hs.drawBanner(ctx, width, height, 'Congratulations!  You earned a high score!', 0);
           hs.drawScoreList(ctx, width, height, ['A', 'A', 'A'], 0.045, 0, 0);
           hs.drawKeyboard(ctx, width, height, 0, 0, 0);
           ctx.restore();
         }
 
-        // 3. Large American flag on a short pole passing left -> right over the screen
-        const flagH = height * 0.60;
-        const flagW = flagH * 1.58;
-        const poleX = lerp(-flagW - width * 0.08, width * 1.08, eased);
-        drawAmericanFlagOnPole(ctx, poleX, height * 0.14, flagW, flagH, progress * 10);
+        if (sceneAlpha > 0.01) {
+          ea.drawElevatorActionScene(ctx, width, height, snap, {
+            carXOverride: carX,
+            hidePlayer: inCar,
+            carHasDriver: inCar,
+            wheelSpin,
+            alpha: sceneAlpha
+          });
+
+          // Exhaust smoke puffs trailing behind the sports car as it speeds off right!
+          if (driveT > 0.02 && driveT < 0.95) {
+            const f1Y = ea.floorToScreenY(1, snap.camFloor, height);
+            ctx.save();
+            ctx.globalAlpha = sceneAlpha * (1 - driveT) * 0.7;
+            ctx.fillStyle = COLORS.lightGrey;
+            for (let k = 0; k < 3; k++) {
+              const px = (carX - 0.095 - k * 0.028) * width;
+              const py = f1Y - height * (0.022 + k * 0.012);
+              const pr = height * (0.010 + k * 0.006);
+              ctx.beginPath();
+              ctx.arc(px, py, pr, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            ctx.restore();
+          }
+        }
       };
 
       return { handoff, render };

@@ -131,17 +131,202 @@
     ctx.restore();
   }
 
-  // Dedicated athletic sand-landing crouch pose (knees bent deep, torso leaned forward, arms forward for balance)
-  function drawSandCrouchAthlete(ctx, cx, groundY, h, fillColor, crouchFrac) {
-    const tf = window.ArcadeMashup.slides.trackAndField;
-    // Blend seamlessly using our athletic human renderer in crouched posture (standUp = 1 - crouchFrac -> 0)
-    // with a slight forward compression into the sand
-    const crouchY = groundY + crouchFrac * h * 0.05;
-    tf.drawRunnerPolygon(ctx, cx, crouchY, h, 0.35, false, 0, fillColor, Math.max(0, 1 - crouchFrac));
+  // Dedicated athletic sand-landing squat pose (upright-leaning torso, knees bent deeply over planted feet, arms forward for balance)
+  function drawSandSquatAthlete(ctx, cx, groundY, h, fillColor, squatFrac, gunDrawFrac = 0) {
+    const sq = Math.max(0, Math.min(1, squatFrac));
+    const isYellow = fillColor === COLORS.playerLime || fillColor === COLORS.playerYellow;
+    const farColor = isYellow ? '#C6D82A' : '#2A63C4';
+    const accentColor = isYellow ? '#8E9E12' : '#1B458F';
+
+    function drawLimb(x1, y1, x2, y2, w1, w2, col) {
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len;
+      const ny = dx / len;
+      const r1 = w1 * 0.5;
+      const r2 = w2 * 0.5;
+      const mx = x1 + dx * 0.4;
+      const my = y1 + dy * 0.4;
+      const rMid = Math.max(r1, r2) * 1.06;
+      drawPolygon(
+        ctx,
+        [
+          [x1 + nx * r1, y1 + ny * r1],
+          [mx + nx * rMid, my + ny * rMid],
+          [x2 + nx * r2, y2 + ny * r2],
+          [x2 - nx * r2, y2 - ny * r2],
+          [mx - nx * rMid * 0.9, my - ny * rMid * 0.9],
+          [x1 - nx * r1, y1 - ny * r1]
+        ],
+        col,
+        COLORS.strokeDark,
+        0.95
+      );
+      ctx.beginPath();
+      ctx.arc(x1, y1, r1 * 0.95, 0, Math.PI * 2);
+      ctx.arc(x2, y2, r2 * 0.95, 0, Math.PI * 2);
+      ctx.fillStyle = col;
+      ctx.fill();
+    }
+
+    function drawShoe(ax, ay, col) {
+      const len = h * 0.135;
+      const thick = h * 0.048;
+      drawPolygon(
+        ctx,
+        [
+          [ax - len * 0.25, ay - thick * 0.5],
+          [ax + len * 0.35, ay - thick * 0.42],
+          [ax + len * 0.78, ay + thick * 0.12],
+          [ax + len * 0.75, ay + thick * 0.52],
+          [ax - len * 0.28, ay + thick * 0.52]
+        ],
+        col,
+        COLORS.strokeDark,
+        0.9
+      );
+    }
+
+    // Smoothly drop hips down into a deep athletic squat while keeping feet planted in sand
+    const hipX = cx - h * (0.04 + sq * 0.08);
+    const hipY = groundY - h * (0.44 - sq * 0.20);
+    const shX = hipX + h * (0.08 + sq * 0.14);
+    const shY = hipY - h * (0.33 - sq * 0.04);
+    const headX = shX + h * 0.07;
+    const headY = shY - h * 0.13;
+
+    // Feet planted side-by-side in the sand, knees bent forward cleanly
+    const blFootX = cx - h * 0.06;
+    const blFootY = groundY - h * 0.025;
+    const blKneeX = cx + h * (0.04 + sq * 0.11);
+    const blKneeY = groundY - h * (0.24 - sq * 0.02);
+
+    const flFootX = cx + h * 0.03;
+    const flFootY = groundY - h * 0.02;
+    const flKneeX = cx + h * (0.08 + sq * 0.14);
+    const flKneeY = groundY - h * (0.23 - sq * 0.02);
+
+    // Arms reaching forward for balance in the squat!
+    const baElbX = shX + h * (0.10 + sq * 0.08);
+    const baElbY = shY + h * (0.11 - sq * 0.02);
+    const baHandX = baElbX + h * (0.11 + sq * 0.08);
+    const baHandY = baElbY + h * 0.02;
+
+    const faElbX = shX + h * (0.12 + sq * 0.10);
+    const faElbY = shY + h * (0.13 - sq * 0.02);
+    const faHandX = faElbX + h * (0.12 + sq * 0.09);
+    const faHandY = faElbY + h * 0.01;
+
+    // Far arm & far leg
+    drawLimb(shX, shY, baElbX, baElbY, h * 0.068, h * 0.048, farColor);
+    drawLimb(baElbX, baElbY, baHandX, baHandY, h * 0.050, h * 0.036, farColor);
+    drawLimb(hipX, hipY, blKneeX, blKneeY, h * 0.112, h * 0.074, farColor);
+    drawLimb(blKneeX, blKneeY, blFootX, blFootY, h * 0.072, h * 0.044, farColor);
+    drawShoe(blFootX, blFootY, farColor);
+
+    // Contoured athletic torso
+    const dx = shX - hipX;
+    const dy = shY - hipY;
+    const len = Math.hypot(dx, dy) || 1;
+    let fx = -dy / len;
+    let fy = dx / len;
+    if (fx < 0) { fx = -fx; fy = -fy; }
+    const chestX = hipX + dx * 0.72;
+    const chestY = hipY + dy * 0.72;
+    const waistX = hipX + dx * 0.34;
+    const waistY = hipY + dy * 0.34;
+    drawPolygon(
+      ctx,
+      [
+        [shX + fx * h * 0.078, shY + fy * h * 0.078],
+        [chestX + fx * h * 0.105, chestY + fy * h * 0.105],
+        [waistX + fx * h * 0.062, waistY + fy * h * 0.062],
+        [hipX + fx * h * 0.080, hipY + fy * h * 0.080],
+        [hipX - fx * h * 0.088, hipY - fy * h * 0.088],
+        [waistX - fx * h * 0.056, waistY - fy * h * 0.056],
+        [chestX - fx * h * 0.086, chestY - fy * h * 0.086],
+        [shX - fx * h * 0.072, shY - fy * h * 0.072]
+      ],
+      fillColor,
+      COLORS.strokeDark,
+      1
+    );
+
+    // Neck & head with headband
+    drawLimb(shX, shY, headX - h * 0.015, headY + h * 0.055, h * 0.068, h * 0.056, fillColor);
+    ctx.save();
+    ctx.translate(headX, headY);
+    ctx.rotate(0.18);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, h * 0.088, h * 0.105, 0, 0, Math.PI * 2);
+    ctx.fillStyle = fillColor;
+    ctx.fill();
+    ctx.strokeStyle = COLORS.strokeDark;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.strokeStyle = accentColor;
+    ctx.lineWidth = Math.max(1.5, h * 0.026);
+    ctx.beginPath();
+    ctx.moveTo(-h * 0.08, -h * 0.026);
+    ctx.lineTo(h * 0.08, -h * 0.016);
+    ctx.stroke();
+    ctx.restore();
+
+    // Near leg & near arm
+    drawLimb(hipX, hipY, flKneeX, flKneeY, h * 0.112, h * 0.074, fillColor);
+    drawLimb(flKneeX, flKneeY, flFootX, flFootY, h * 0.072, h * 0.044, fillColor);
+    drawShoe(flFootX, flFootY, fillColor);
+    drawLimb(shX, shY, faElbX, faElbY, h * 0.068, h * 0.048, fillColor);
+    drawLimb(faElbX, faElbY, faHandX, faHandY, h * 0.050, h * 0.036, fillColor);
+    ctx.beginPath();
+    ctx.arc(faHandX, faHandY, h * 0.030, 0, Math.PI * 2);
+    ctx.fillStyle = fillColor;
+    ctx.fill();
+    ctx.strokeStyle = COLORS.strokeDark;
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+
+    // Optional handgun drawn out during Long Jump -> Elevator Action transition!
+    if (gunDrawFrac > 0.01) {
+      const g = Math.max(0, Math.min(1, gunDrawFrac));
+      const barrelLen = h * 0.145 * g;
+      const barrelH = Math.max(3, h * 0.038);
+      const gripH = h * 0.078 * g;
+      const gx = faHandX + h * 0.01;
+      const gy = faHandY - barrelH * 0.6;
+      // Pistol grip
+      drawPolygon(
+        ctx,
+        [
+          [gx, gy],
+          [gx + barrelH * 1.15, gy],
+          [gx + barrelH * 0.75, gy + gripH],
+          [gx - barrelH * 0.35, gy + gripH]
+        ],
+        '#222222',
+        COLORS.strokeDark,
+        0.9
+      );
+      // Pistol slide / barrel
+      drawPolygon(
+        ctx,
+        [
+          [gx - barrelH * 0.2, gy - barrelH * 0.9],
+          [gx + barrelLen, gy - barrelH * 0.9],
+          [gx + barrelLen, gy + barrelH * 0.25],
+          [gx - barrelH * 0.2, gy + barrelH * 0.25]
+        ],
+        '#263238',
+        COLORS.strokeDark,
+        0.95
+      );
+    }
   }
 
-  function drawLongJumpScene(ctx, width, height, state, alpha = 1) {
+  function drawLongJumpScene(ctx, width, height, state, alpha = 1, opts = {}) {
     if (alpha <= 0.01) return;
+    const { envAlpha = 1, playerAlpha = 1, gunDrawFrac = 0, hidePlayer = false } = opts;
     const tf = window.ArcadeMashup.slides.trackAndField;
 
     ctx.save();
@@ -179,168 +364,179 @@
       ctx.translate(-camTargetX, -camTargetY);
     }
 
-    // Top instruction banner matching Slide 27
-    tf.drawTrackBanner(ctx, width, height, 0, 'To jump: press and hold space to determine angle');
-
-    const faultX = meterToX(RUNWAY_LENGTH);
-    const runwayLeftX = Math.max(-width * 0.05, meterToX(-5));
-    const runwayRightX = Math.min(width * 1.05, faultX);
-
-    // 1. Ochre sand pit parallelogram (#BF9000 matching Slide 27) starting right after the 60m fault line
-    const sandLeftX = faultX;
-    const sandRightX = Math.max(sandLeftX + SAND_PIT_LENGTH * pixelsPerMeter, width * 1.06);
-    if (sandLeftX < width * 1.08) {
-      drawPolygon(
-        ctx,
-        [
-          [sandLeftX + sandSkew, sandY],
-          [sandRightX + sandSkew, sandY],
-          [sandRightX, sandY + sandH],
-          [sandLeftX, sandY + sandH]
-        ],
-        COLORS.qixOchre,
-        COLORS.strokeDark,
-        1.2
-      );
-
-      // Subtle golden sand-pit meter guide ticks inside sand pit
+    // Top instruction banner & environment (supports independent envAlpha fade for Long Jump -> Elevator Action!)
+    if (envAlpha > 0.01) {
       ctx.save();
-      ctx.strokeStyle = 'rgba(255, 242, 204, 0.32)';
-      ctx.lineWidth = 1.5;
-      for (let sm = 2; sm <= 12; sm += 2) {
-        const sx = meterToX(RUNWAY_LENGTH + sm);
-        if (sx < 0 || sx > width) continue;
-        ctx.beginPath();
-        ctx.moveTo(sx + sandSkew * 0.85, sandY + 4);
-        ctx.lineTo(sx + sandSkew * 0.72, sandY + 18);
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
+      ctx.globalAlpha = alpha * envAlpha;
 
-    // 2. Red clay runway parallelogram (#DD7E6B matching Slide 27) leading up to the 60m fault line
-    if (runwayRightX > -width * 0.08) {
-      drawPolygon(
-        ctx,
-        [
-          [runwayLeftX + trackSkew, trackY],
-          [runwayRightX + trackSkew, trackY],
-          [runwayRightX, trackY + trackH],
-          [runwayLeftX, trackY + trackH]
-        ],
-        COLORS.trackRed,
-        COLORS.strokeDark,
-        1.1
-      );
+      // Top instruction banner matching Slide 28
+      tf.drawTrackBanner(ctx, width, height, 0, 'To jump: press and hold space to determine angle');
 
-      // Scrolling distance markers every 10m along the 60m runway (10m..50m)
-      ctx.save();
-      ctx.font = `600 ${Math.round(Math.max(12, trackH * 0.22))}px 'Roboto Mono', monospace`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'bottom';
-      for (let m = 10; m < RUNWAY_LENGTH; m += 10) {
-        const mx = meterToX(m);
-        if (mx < -40 || mx > width + 40) continue;
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(mx + trackSkew, trackY);
-        ctx.lineTo(mx, trackY + trackH);
-        ctx.stroke();
+      const faultX = meterToX(RUNWAY_LENGTH);
+      const runwayLeftX = Math.max(-width * 0.05, meterToX(-5));
+      const runwayRightX = Math.min(width * 1.05, faultX);
 
-        ctx.fillStyle = COLORS.white;
-        ctx.fillText(`${m}m`, mx + trackSkew, trackY - 6);
-      }
-      ctx.restore();
-    }
-
-    // 3. Starting line at 0m
-    const startX = meterToX(0);
-    if (startX > -width * 0.1 && startX < width + 20) {
-      ctx.save();
-      ctx.strokeStyle = COLORS.white;
-      ctx.lineWidth = Math.max(4, width * 0.006);
-      ctx.beginPath();
-      ctx.moveTo(startX + trackSkew, trackY);
-      ctx.lineTo(startX, trackY + trackH);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // 4. Crisp white takeoff board + red foul strip at the 60m fault line
-    if (faultX > -width * 0.1 && faultX < width + 40) {
-      const boardW = Math.max(8, pixelsPerMeter * 0.26);
-      drawPolygon(
-        ctx,
-        [
-          [faultX - boardW + trackSkew, trackY],
-          [faultX + trackSkew, trackY],
-          [faultX, trackY + trackH],
-          [faultX - boardW, trackY + trackH]
-        ],
-        COLORS.white,
-        COLORS.strokeDark,
-        1
-      );
-      const foulW = Math.max(4, boardW * 0.4);
-      drawPolygon(
-        ctx,
-        [
-          [faultX + trackSkew, trackY],
-          [faultX + foulW + trackSkew, trackY],
-          [faultX + foulW, trackY + trackH],
-          [faultX, trackY + trackH]
-        ],
-        COLORS.brightRed,
-        COLORS.strokeDark,
-        0.8
-      );
-
-      ctx.save();
-      ctx.font = `700 ${Math.round(Math.max(12, trackH * 0.22))}px 'Roboto Mono', monospace`;
-      ctx.fillStyle = COLORS.white;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'bottom';
-      ctx.fillText(`${RUNWAY_LENGTH}m`, faultX + trackSkew, trackY - 6);
-      ctx.restore();
-    }
-
-    // 5. Sand spray particles on landing
-    if (state.sandParticles && state.sandParticles.length > 0) {
-      for (let i = 0; i < state.sandParticles.length; i++) {
-        const sp = state.sandParticles[i];
-        const px = meterToX(sp.m);
-        const py = trackY + trackH * 0.68 - sp.y * height;
-        const lifeFrac = Math.max(0, sp.life / sp.maxLife);
-        const r = Math.max(2.5, height * 0.008 * lifeFrac);
-        ctx.save();
-        ctx.globalAlpha = alpha * lifeFrac;
+      // 1. Ochre sand pit parallelogram (#BF9000 matching Slide 28) starting right after the 60m fault line
+      const sandLeftX = faultX;
+      const sandRightX = Math.max(sandLeftX + SAND_PIT_LENGTH * pixelsPerMeter, width * 1.06);
+      if (sandLeftX < width * 1.08) {
         drawPolygon(
           ctx,
-          [[px, py - r], [px + r, py], [px, py + r], [px - r, py]],
-          sp.color,
-          null,
-          0
+          [
+            [sandLeftX + sandSkew, sandY],
+            [sandRightX + sandSkew, sandY],
+            [sandRightX, sandY + sandH],
+            [sandLeftX, sandY + sandH]
+          ],
+          COLORS.qixOchre,
+          COLORS.strokeDark,
+          1.2
         );
+
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 242, 204, 0.32)';
+        ctx.lineWidth = 1.5;
+        for (let sm = 2; sm <= 12; sm += 2) {
+          const sx = meterToX(RUNWAY_LENGTH + sm);
+          if (sx < 0 || sx > width) continue;
+          ctx.beginPath();
+          ctx.moveTo(sx + sandSkew * 0.85, sandY + 4);
+          ctx.lineTo(sx + sandSkew * 0.72, sandY + 18);
+          ctx.stroke();
+        }
         ctx.restore();
       }
+
+      // 2. Red clay runway parallelogram (#DD7E6B matching Slide 28) leading up to the 60m fault line
+      if (runwayRightX > -width * 0.08) {
+        drawPolygon(
+          ctx,
+          [
+            [runwayLeftX + trackSkew, trackY],
+            [runwayRightX + trackSkew, trackY],
+            [runwayRightX, trackY + trackH],
+            [runwayLeftX, trackY + trackH]
+          ],
+          COLORS.trackRed,
+          COLORS.strokeDark,
+          1.1
+        );
+
+        ctx.save();
+        ctx.font = `600 ${Math.round(Math.max(12, trackH * 0.22))}px 'Roboto Mono', monospace`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        for (let m = 10; m < RUNWAY_LENGTH; m += 10) {
+          const mx = meterToX(m);
+          if (mx < -40 || mx > width + 40) continue;
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(mx + trackSkew, trackY);
+          ctx.lineTo(mx, trackY + trackH);
+          ctx.stroke();
+
+          ctx.fillStyle = COLORS.white;
+          ctx.fillText(`${m}m`, mx + trackSkew, trackY - 6);
+        }
+        ctx.restore();
+      }
+
+      // 3. Starting line at 0m
+      const startX = meterToX(0);
+      if (startX > -width * 0.1 && startX < width + 20) {
+        ctx.save();
+        ctx.strokeStyle = COLORS.white;
+        ctx.lineWidth = Math.max(4, width * 0.006);
+        ctx.beginPath();
+        ctx.moveTo(startX + trackSkew, trackY);
+        ctx.lineTo(startX, trackY + trackH);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 4. Crisp white takeoff board + red foul strip at the 60m fault line
+      if (faultX > -width * 0.1 && faultX < width + 40) {
+        const boardW = Math.max(8, pixelsPerMeter * 0.26);
+        drawPolygon(
+          ctx,
+          [
+            [faultX - boardW + trackSkew, trackY],
+            [faultX + trackSkew, trackY],
+            [faultX, trackY + trackH],
+            [faultX - boardW, trackY + trackH]
+          ],
+          COLORS.white,
+          COLORS.strokeDark,
+          1
+        );
+        const foulW = Math.max(4, boardW * 0.4);
+        drawPolygon(
+          ctx,
+          [
+            [faultX + trackSkew, trackY],
+            [faultX + foulW + trackSkew, trackY],
+            [faultX + foulW, trackY + trackH],
+            [faultX, trackY + trackH]
+          ],
+          COLORS.brightRed,
+          COLORS.strokeDark,
+          0.8
+        );
+
+        ctx.save();
+        ctx.font = `700 ${Math.round(Math.max(12, trackH * 0.22))}px 'Roboto Mono', monospace`;
+        ctx.fillStyle = COLORS.white;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText(`${RUNWAY_LENGTH}m`, faultX + trackSkew, trackY - 6);
+        ctx.restore();
+      }
+
+      // 5. Sand spray particles on landing
+      if (state.sandParticles && state.sandParticles.length > 0) {
+        for (let i = 0; i < state.sandParticles.length; i++) {
+          const sp = state.sandParticles[i];
+          const px = meterToX(sp.m);
+          const py = trackY + trackH * 0.68 - sp.y * height;
+          const lifeFrac = Math.max(0, sp.life / sp.maxLife);
+          const r = Math.max(2.5, height * 0.008 * lifeFrac);
+          ctx.save();
+          ctx.globalAlpha = alpha * envAlpha * lifeFrac;
+          drawPolygon(
+            ctx,
+            [[px, py - r], [px + r, py], [px, py + r], [px - r, py]],
+            sp.color,
+            null,
+            0
+          );
+          ctx.restore();
+        }
+      }
+
+      ctx.restore();
     }
 
     // 6. Athletic yellow human jumper
-    if (state.phase === 'landed') {
-      drawSandCrouchAthlete(ctx, athleteX, groundY, runnerH, COLORS.playerLime, state.landCrouch);
-    } else {
-      tf.drawRunnerPolygon(
-        ctx,
-        athleteX,
-        runnerY,
-        runnerH,
-        state.stridePhase,
-        state.phase === 'airborne',
-        0,
-        COLORS.playerLime,
-        state.standUp
-      );
+    if (!hidePlayer && playerAlpha > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = alpha * playerAlpha;
+      if (state.phase === 'landed' || gunDrawFrac > 0) {
+        drawSandSquatAthlete(ctx, athleteX, groundY, runnerH, COLORS.playerLime, state.landCrouch || 1, gunDrawFrac);
+      } else {
+        tf.drawRunnerPolygon(
+          ctx,
+          athleteX,
+          runnerY,
+          runnerH,
+          state.stridePhase,
+          state.phase === 'airborne',
+          0,
+          COLORS.playerLime,
+          state.standUp
+        );
+      }
+      ctx.restore();
     }
 
     // 7. Angle measurement graphic overlaid on the athlete while holding Space / Up Arrow!
@@ -379,6 +575,7 @@
     ANGLE_SWEEP_SEC,
     createInitialLongJumpState,
     drawAngleOverlay,
+    drawSandSquatAthlete,
     drawLongJumpScene,
 
     mount(mainEl, handoff) {

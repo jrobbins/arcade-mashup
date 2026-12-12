@@ -10,6 +10,7 @@
   } = window.ArcadeMashup;
 
   const CUTSCENE_DURATION_SEC = 1.0;
+  const CUTSCENE1_DURATION_SEC = 2.0;
 
   // Shared white circle / future Pinball ball position on Cutscene 4 (sits behind right edge of Start button)
   const START_BALL_POS = { x: 0.537, y: 0.423 };
@@ -631,12 +632,12 @@
   }
 
   // =========================================================================
-  // Slide 2: Cutscene 1
+  // Slide 2: Cutscene 1 (2 seconds of animation)
   // =========================================================================
   window.ArcadeMashup.slides.cutscene1 = {
     id: 'cutscene-1',
     title: 'Cutscene 1',
-    duration: CUTSCENE_DURATION_SEC,
+    duration: CUTSCENE1_DURATION_SEC,
     transitionDuration: DEFAULT_TRANSITION_DURATION_SEC,
     stateVarName: null,
     drawCutscene1,
@@ -651,7 +652,7 @@
           playedSound = true;
           sound.beep(220, 0.12, 'sawtooth', 0.03);
         }
-        elapsed = Math.min(CUTSCENE_DURATION_SEC, elapsed + dt);
+        elapsed = Math.min(CUTSCENE1_DURATION_SEC, elapsed + dt);
       }
 
       function render() {
@@ -659,15 +660,15 @@
         const { width, height } = surface.getSize();
         ctx.fillStyle = COLORS.bgMain;
         ctx.fillRect(0, 0, width, height);
-        drawCutscene1(ctx, width, height, elapsed / CUTSCENE_DURATION_SEC, 0);
+        drawCutscene1(ctx, width, height, elapsed / CUTSCENE1_DURATION_SEC, 0);
       }
 
       return {
         update,
         getProgress() {
           return {
-            progress: Math.min(1, elapsed / CUTSCENE_DURATION_SEC),
-            completed: elapsed >= CUTSCENE_DURATION_SEC
+            progress: Math.min(1, elapsed / CUTSCENE1_DURATION_SEC),
+            completed: elapsed >= CUTSCENE1_DURATION_SEC
           };
         },
         render,
