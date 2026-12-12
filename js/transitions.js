@@ -1696,17 +1696,16 @@
   };
 
   // =========================================================================
-  // 6. Missile Command -> Rampage (0.5s)
-  // - Zoom into one remaining city so it morphs into Rampage's buildings & ground
+  // 6a. Missile Command -> Street Fighter (1.0s)
+  // - Zoom into one remaining city so it morphs into Street Fighter's close-up buildings & ground
   // - Fade out the bases, crosshairs, and any remaining missiles in the air
-  // - Slide the Rampage blue helicopter in from the left
   // =========================================================================
-  transitions['missile-command->rampage'] = {
+  transitions['missile-command->street-fighter'] = {
     duration: DEFAULT_TRANSITION_DURATION_SEC,
 
     prepare() {
       const mc = slides.missileCommand;
-      const rp = slides.rampage;
+      const sf = slides.streetFighter;
       const mcState = window.missileCommandState || mc.createInitialMissileCommandState();
 
       // Pick a remaining city (preferring one nearest screen center)
@@ -1728,31 +1727,14 @@
       const crosshairSnap = { x: mcState.crosshairX, y: mcState.crosshairY };
       const bonusSnap = mcState.bonusShipMissile && mcState.bonusShipMissile.active ? { ...mcState.bonusShipMissile } : null;
 
-      const rampageBldgs = rp.createCityBuildings();
-
-      // Mini-city building rects inside chosenCity
       const cityLeft = chosenCity.x - chosenCity.w / 2;
       const cityBottom = mc.GROUND_Y;
-      const miniSpecs = [
-        { rx: 0.03, rw: 0.29, rh: 0.59, color: COLORS.bldgBlue, floors: 4, cols: 4 },
-        { rx: 0.355, rw: 0.29, rh: 0.96, color: COLORS.bldgMauve, floors: 7, cols: 4 },
-        { rx: 0.68, rw: 0.29, rh: 0.96, color: COLORS.bldgPink, floors: 7, cols: 4 }
+      const startRects = [
+        { x: cityLeft + 0.03 * chosenCity.w, y: cityBottom - 0.59 * chosenCity.h, w: 0.29 * chosenCity.w, h: 0.59 * chosenCity.h },
+        { x: cityLeft + 0.355 * chosenCity.w, y: cityBottom - 0.96 * chosenCity.h, w: 0.29 * chosenCity.w, h: 0.96 * chosenCity.h }
       ];
-      const startRects = miniSpecs.map((s) => ({
-        x: cityLeft + s.rx * chosenCity.w,
-        y: cityBottom - s.rh * chosenCity.h,
-        w: s.rw * chosenCity.w,
-        h: s.rh * chosenCity.h,
-        color: s.color,
-        floors: s.floors,
-        cols: s.cols
-      }));
-
-      const handoff = {
-        helicopterX: 0.21,
-        helicopterY: 0.17,
-        freshCity: true
-      };
+      const sfPreview = sf.createInitialStreetFighterState();
+      const handoff = { fresh: true };
 
       const render = (ctx, width, height, progress, eased) => {
         ctx.fillStyle = COLORS.bgMain;
@@ -1761,9 +1743,9 @@
         const fadeOut = Math.max(0, 1 - eased);
         const pivotX = chosenCity.x * width;
         const pivotY = mc.GROUND_Y * height;
-        const zoomScale = 1 + eased * 4.5;
+        const zoomScale = 1 + eased * 6.5;
 
-        // 1. Fade out Missile Command bases, other cities, crosshairs, and in-air missiles while zooming outward
+        // 1. Fade out Missile Command bases, other cities, crosshairs, and in-air missiles while zooming in
         if (fadeOut > 0.01) {
           ctx.save();
           ctx.globalAlpha = fadeOut;
@@ -1771,7 +1753,6 @@
           ctx.scale(zoomScale, zoomScale);
           ctx.translate(-pivotX, -pivotY);
 
-          // In-air enemy missiles
           for (let i = 0; i < enemySnap.length; i++) {
             const m = enemySnap[i];
             ctx.strokeStyle = COLORS.blueDark;
@@ -1781,7 +1762,6 @@
             ctx.lineTo(m.x * width, m.y * height);
             ctx.stroke();
           }
-          // In-air counter missiles
           for (let i = 0; i < counterSnap.length; i++) {
             const cm = counterSnap[i];
             ctx.strokeStyle = COLORS.playerLime;
@@ -1791,74 +1771,196 @@
             ctx.lineTo(cm.x * width, cm.y * height);
             ctx.stroke();
           }
-          // Other surviving cities
           for (let i = 0; i < otherCities.length; i++) {
             const c = otherCities[i];
             mc.drawCityCluster(ctx, c.x * width, mc.GROUND_Y * height, c.w * width, c.h * height);
           }
-          // 3 Red bases + ground bar + remaining missiles
           mc.drawBasesAndTerrain(ctx, width, height, basesSnap, 1);
           if (bonusSnap) {
             mc.drawRocketChevron(ctx, bonusSnap.x * width, bonusSnap.y * height, width * 0.015, height * 0.036);
           }
-          // Crosshair
           mc.drawCrosshair(ctx, crosshairSnap.x * width, crosshairSnap.y * height, height, 0);
           ctx.restore();
         }
 
-        // 2. Zoom chosen city's 3 buildings smoothly into Rampage's exact 3 skyscrapers
-        for (let bi = 0; bi < rampageBldgs.length; bi++) {
+        // 2. Zoom chosen city's buildings smoothly into Street Fighter's close-up blue & mauve buildings
+        for (let bi = 0; bi < sf.SF_BUILDINGS.length; bi++) {
           const r0 = startRects[bi];
-          const r1 = rampageBldgs[bi];
+          const r1 = sf.SF_BUILDINGS[bi];
           const bx = lerp(r0.x, r1.x, eased) * width;
           const by = lerp(r0.y, r1.y, eased) * height;
           const bw = lerp(r0.w, r1.w, eased) * width;
           const bh = lerp(r0.h, r1.h, eased) * height;
 
-          drawPolygon(ctx, [[bx, by], [bx + bw, by], [bx + bw, by + bh], [bx, by + bh]], r1.color, COLORS.strokeDark, 1);
+          drawPolygon(ctx, [[bx, by], [bx + bw, by], [bx + bw, by + bh], [bx, by + bh]], r1.color, COLORS.strokeDark, 1.2);
 
-          // Windows scale up seamlessly with the zooming buildings
-          const padX = bw * 0.065;
-          const stepX = (bw - padX * 2) / r1.cols;
-          const topPad = lerp(bh * 0.05, height * 0.02, eased);
-          const stepY = (bh - topPad - lerp(bh * 0.03, height * 0.015, eased)) / r1.floors;
-          const winW = stepX * 0.72;
-          const winH = stepY * 0.62;
+          // Dark windows scale up smoothly with the zooming buildings
+          const winW = bw * (0.084 / 0.484);
+          const winH = bh * (0.140 / r1.h);
+          const padX = bw * (0.029 / 0.484);
+          const stepX = bw * (0.1125 / 0.484);
+          const stepY = bh * (0.2255 / r1.h);
+          const startY = by + bh - bh * (0.188 / r1.h) - winH;
           for (let r = 0; r < r1.floors; r++) {
+            const wy = startY - r * stepY;
+            if (wy + winH < 0 || wy > height) continue;
             for (let c = 0; c < r1.cols; c++) {
-              const wx = bx + padX + c * stepX + (stepX - winW) / 2;
-              const wy = by + topPad + r * stepY + (stepY - winH) / 2;
-              drawPolygon(
-                ctx,
-                [[wx, wy], [wx + winW, wy], [wx + winW, wy + winH], [wx, wy + winH]],
-                COLORS.lightGrey,
-                COLORS.strokeDark,
-                Math.max(0.4, eased)
-              );
+              const wx = bx + padX + c * stepX;
+              if (wx > width + 20 || wx + winW < -20) continue;
+              drawPolygon(ctx, [[wx, wy], [wx + winW, wy], [wx + winW, wy + winH], [wx, wy + winH]], COLORS.bgMain, COLORS.strokeDark, Math.max(0.4, eased));
             }
           }
         }
 
-        // 3. Morph city's red base strip into Rampage's full red street (#CC0000 matching Slide 10)
-        const gx = lerp(cityLeft, 0.014, eased) * width;
-        const gw = lerp(chosenCity.w, 0.972, eased) * width;
-        const gy = lerp(mc.GROUND_Y, rp.GROUND_Y, eased) * height;
-        const gh = lerp(0.052, 0.044, eased) * height;
-        drawPolygon(ctx, [[gx, gy], [gx + gw, gy], [gx + gw, gy + gh], [gx, gy + gh]], COLORS.redBase, COLORS.strokeDark, 1);
+        // 3. Morph city red base strip into Street Fighter's red street ground (#CC0000)
+        const gx = lerp(cityLeft, 0, eased) * width;
+        const gw = lerp(chosenCity.w, 1, eased) * width;
+        const gy = lerp(mc.GROUND_Y, sf.GROUND_Y, eased) * height;
+        const gh = lerp(0.052, 1 - sf.GROUND_Y, eased) * height;
+        drawPolygon(ctx, [[gx, gy], [gx + gw, gy], [gx + gw, gy + gh], [gx, gy + gh]], COLORS.redBase, COLORS.strokeDark, 1.2);
 
-        // 4. Gently fade in Rampage giant yellow King Kong ape
-        if (eased > 0.25) {
-          const charAlpha = clamp((eased - 0.25) / 0.75, 0, 1);
+        // 4. Gently fade in Street Fighter banner and two fighters
+        if (eased > 0.35) {
+          const charAlpha = clamp((eased - 0.35) / 0.65, 0, 1);
           ctx.save();
           ctx.globalAlpha = charAlpha;
-          rp.drawMonster(ctx, 0.18 * width, 0.72 * height, height * 0.25, 1, 0, 0, 0, 'climb', 0, 0, 1);
+          sf.drawStreetFighterBanner(ctx, width, height, 0);
+          sf.drawFighter(ctx, sfPreview.enemy, width, height);
+          sf.drawFighter(ctx, sfPreview.player, width, height);
+          ctx.restore();
+        }
+      };
+
+      return { handoff, render };
+    }
+  };
+
+  // =========================================================================
+  // 6b. Street Fighter -> Rampage (1.0s, sequential 3-step transition)
+  // Step 1 (0.00..0.28): Entire screen shakes like an earthquake
+  // Step 2 (0.28..0.54): All characters stop fighting and look to the upper left
+  // Step 3 (0.54..1.00): Camera zooms out to Rampage building scale & position;
+  //                      fighting characters fade out
+  // =========================================================================
+  transitions['street-fighter->rampage'] = {
+    duration: DEFAULT_TRANSITION_DURATION_SEC,
+
+    prepare() {
+      const sf = slides.streetFighter;
+      const rp = slides.rampage;
+      const sfState = window.streetFighterState || sf.createInitialStreetFighterState();
+      const playerSnap = { ...sfState.player, y: sf.GROUND_Y, action: 'idle', hitFlashTimer: 0 };
+      const enemySnap = { ...sfState.enemy, y: sf.GROUND_Y, action: 'idle', hitFlashTimer: 0 };
+      const rampageBldgs = rp.createCityBuildings();
+
+      // Street Fighter close-up building rects (plus 3rd off-screen pink building to zoom in cleanly)
+      const sfRects = [
+        { x: sf.SF_BUILDINGS[0].x, y: sf.SF_BUILDINGS[0].y, w: sf.SF_BUILDINGS[0].w, h: sf.SF_BUILDINGS[0].h },
+        { x: sf.SF_BUILDINGS[1].x, y: sf.SF_BUILDINGS[1].y, w: sf.SF_BUILDINGS[1].w, h: sf.SF_BUILDINGS[1].h },
+        { x: 1.48, y: -0.833, w: 0.484, h: 1.710 }
+      ];
+
+      const handoff = {
+        helicopterX: 0.21,
+        helicopterY: 0.17,
+        freshCity: true
+      };
+
+      const render = (ctx, width, height, progress) => {
+        ctx.fillStyle = COLORS.bgMain;
+        ctx.fillRect(0, 0, width, height);
+
+        // Sequential timing:
+        // Phase 1 (0..0.28): Earthquake shake
+        // Phase 2 (0.28..0.54): Characters stop fighting & look up-left
+        // Phase 3 (0.54..1.00): Zoom out buildings to Rampage scale & fade out fighters
+        const shakeAmt = progress < 0.28 ? (1 - Math.abs(progress - 0.14) / 0.14) : 0;
+        const shakeX = shakeAmt > 0 ? Math.sin(progress * 140) * width * 0.012 * (0.4 + 0.6 * shakeAmt) : 0;
+        const shakeY = shakeAmt > 0 ? Math.cos(progress * 175) * height * 0.014 * (0.4 + 0.6 * shakeAmt) : 0;
+
+        const lookUpLeft = progress >= 0.28;
+        const zoomRaw = clamp((progress - 0.54) / 0.46, 0, 1);
+        const zoomT = zoomRaw < 0.5 ? 2 * zoomRaw * zoomRaw : 1 - Math.pow(-2 * zoomRaw + 2, 2) / 2;
+        const fighterAlpha = clamp(1 - zoomRaw * 1.35, 0, 1);
+        const bannerAlpha = clamp(1 - clamp((progress - 0.28) / 0.26, 0, 1), 0, 1);
+
+        ctx.save();
+        ctx.translate(shakeX, shakeY);
+
+        // 1. Buildings: close-up Street Fighter scale -> Rampage 3-skyscraper scale & positions
+        for (let bi = 0; bi < rampageBldgs.length; bi++) {
+          const r0 = sfRects[bi];
+          const r1 = rampageBldgs[bi];
+          const bx = lerp(r0.x, r1.x, zoomT) * width;
+          const by = lerp(r0.y, r1.y, zoomT) * height;
+          const bw = lerp(r0.w, r1.w, zoomT) * width;
+          const bh = lerp(r0.h, r1.h, zoomT) * height;
+
+          drawPolygon(ctx, [[bx, by], [bx + bw, by], [bx + bw, by + bh], [bx, by + bh]], r1.color, COLORS.strokeDark, 1.1);
+
+          // Blend windows seamlessly from Street Fighter dark close-up windows to Rampage grey windows
+          const padX = bw * 0.065;
+          const stepX = (bw - padX * 2) / r1.cols;
+          const topPad = lerp(bh * 0.06, height * 0.02, zoomT);
+          const stepY = (bh - topPad - lerp(bh * 0.12, height * 0.015, zoomT)) / r1.floors;
+          const winW = stepX * 0.72;
+          const winH = stepY * 0.62;
+          const winCol = zoomT < 0.45 ? COLORS.bgMain : COLORS.lightGrey;
+          for (let r = 0; r < r1.floors; r++) {
+            for (let c = 0; c < r1.cols; c++) {
+              const wx = bx + padX + c * stepX + (stepX - winW) / 2;
+              const wy = by + topPad + r * stepY + (stepY - winH) / 2;
+              if (wy + winH < -10 || wy > height + 10 || wx + winW < -10 || wx > width + 10) continue;
+              drawPolygon(ctx, [[wx, wy], [wx + winW, wy], [wx + winW, wy + winH], [wx, wy + winH]], winCol, COLORS.strokeDark, 0.9);
+            }
+          }
+        }
+
+        // 2. Red street ground zooms out cleanly from y=0.877 to Rampage's y=0.930
+        const gx = lerp(0, 0.014, zoomT) * width;
+        const gw = lerp(1, 0.972, zoomT) * width;
+        const gy = lerp(sf.GROUND_Y, rp.GROUND_Y, zoomT) * height;
+        const gh = lerp(1 - sf.GROUND_Y, 0.044, zoomT) * height;
+        drawPolygon(ctx, [[gx, gy], [gx + gw, gy], [gx + gw, gy + gh], [gx, gy + gh]], COLORS.redBase, COLORS.strokeDark, 1.1);
+
+        // 3. Street Fighter banner fades away as earthquake finishes
+        if (bannerAlpha > 0.01) {
+          ctx.save();
+          ctx.globalAlpha = bannerAlpha;
+          sf.drawStreetFighterBanner(ctx, width, height, 0);
           ctx.restore();
         }
 
-        // 5. Slide the Rampage blue helicopter in from the left!
-        const heliX = lerp(-0.14, 0.21, eased) * width;
-        const heliY = 0.17 * height;
-        rp.drawHelicopter(ctx, heliX, heliY, height * 0.11, 1, progress * 24);
+        // 4. Fighting characters stop, look up-left, then shrink & fade out during zoom-out
+        if (fighterAlpha > 0.01) {
+          ctx.save();
+          ctx.globalAlpha = fighterAlpha;
+          const fScale = lerp(1, 0.42, zoomT);
+          const fY = lerp(sf.GROUND_Y, rp.GROUND_Y, zoomT) * height;
+          for (const fg of [enemySnap, playerSnap]) {
+            const fx = lerp(fg.x, 0.203 + (fg.x - 0.065) * (0.191 / 0.484), zoomT) * width;
+            ctx.save();
+            ctx.translate(fx, fY);
+            ctx.scale(fScale, fScale);
+            ctx.translate(-fg.x * width, -sf.GROUND_Y * height);
+            sf.drawFighter(ctx, fg, width, height, { lookUpLeft });
+            ctx.restore();
+          }
+          ctx.restore();
+        }
+
+        // 5. Reveal Rampage giant ape & helicopter as the camera finishes zooming out
+        if (zoomRaw > 0.25) {
+          const rpAlpha = clamp((zoomRaw - 0.25) / 0.75, 0, 1);
+          ctx.save();
+          ctx.globalAlpha = rpAlpha;
+          rp.drawMonster(ctx, 0.18 * width, 0.72 * height, height * 0.25, 1, 0, 0, 0, 'climb', 0, 0, 1);
+          const heliX = lerp(-0.08, 0.21, rpAlpha) * width;
+          rp.drawHelicopter(ctx, heliX, 0.17 * height, height * 0.11, 1, progress * 24);
+          ctx.restore();
+        }
+
+        ctx.restore();
       };
 
       return { handoff, render };
