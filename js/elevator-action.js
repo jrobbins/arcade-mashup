@@ -728,7 +728,27 @@
       ctx.restore();
     }
 
-    // 10. "Mission: Incomplete" banner when attempting to ride to Floor 1 before collecting all 3 Secret documents
+    // 10. Top-left control hint badge ("Up: Open door") matching Slide 29
+    {
+      const hintX = width * 0.026;
+      const hintY = height * 0.012;
+      const hintW = width * 0.245;
+      const hintH = height * 0.078;
+      drawPolygon(
+        ctx,
+        [[hintX, hintY], [hintX + hintW, hintY], [hintX + hintW, hintY + hintH], [hintX, hintY + hintH]],
+        COLORS.bgSidebar,
+        COLORS.accentTeal,
+        1.4
+      );
+      ctx.font = `600 ${Math.round(Math.max(13, Math.min(hintW * 0.088, hintH * 0.44)))}px 'Roboto Mono', monospace`;
+      ctx.fillStyle = COLORS.white;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('Up: Open door', hintX + hintW / 2, hintY + hintH / 2 + 1);
+    }
+
+    // 11. "Mission: Incomplete" banner when attempting to ride to Floor 1 before collecting all 3 Secret documents
     if ((state.missionIncompleteTimer || 0) > 0) {
       const mw = width * 0.46;
       const mh = height * 0.11;
@@ -1223,6 +1243,7 @@
         const LAMP_H_OFFSET = 0.264; // Height of hanging ceiling lamps above their floor
         for (let i = state.bullets.length - 1; i >= 0; i--) {
           const b = state.bullets[i];
+          if (!b) continue;
           b.x += b.vx * dt;
           if (b.x < BLDG_LEFT + 0.02 || b.x > BLDG_RIGHT - 0.02) {
             state.bullets.splice(i, 1);
@@ -1296,6 +1317,7 @@
             ) {
               state.bullets.splice(i, 1);
               respawnPlayerOnFloor();
+              i = Math.min(i, state.bullets.length);
             }
           }
         }

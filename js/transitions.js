@@ -3903,17 +3903,17 @@
   };
 
   // =========================================================================
-  // 19. Elevator Action -> Super Sprint (1.0s, sequential 3-step transition)
+  // 19. Elevator Action -> Pre-race cutscene (1.0s, sequential 3-step transition)
   // Step 1 (0.00..0.42): Player walks to the parked yellow sports car on Floor 1 and jumps in
   // Step 2 (0.42..0.78): The yellow sports car drives off the screen to the right
-  // Step 3 (0.78..1.00): All elements of Elevator Action fade out into Super Sprint
+  // Step 3 (0.78..1.00): All elements of Elevator Action fade out into the top-down Pre-race cutscene
   // =========================================================================
-  transitions['elevator-action->super-sprint'] = {
+  transitions['elevator-action->pre-race-cutscene'] = {
     duration: DEFAULT_TRANSITION_DURATION_SEC,
 
     prepare() {
       const ea = slides.elevatorAction;
-      const ss = slides.superSprint;
+      const prc = slides.preRaceCutscene;
       const src = window.elevatorActionState || ea.createInitialElevatorState();
 
       // Snapshot the Floor 1 lobby state (yellow sports car is parked on the LEFT side of the elevator!)
@@ -3942,7 +3942,6 @@
         bullets: [],
         bursts: []
       };
-      const ssPreview = ss.createInitialSuperSprintState();
       const handoff = {};
 
       const render = (ctx, width, height, progress) => {
@@ -3953,7 +3952,7 @@
         // Phase 1a (0.00..0.28): Player walks LEFT toward the parked yellow sports car on the left of the elevator
         // Phase 1b (0.28..0.42): Player leaps cleanly into the open sports car cockpit
         // Phase 2  (0.42..0.78): Yellow sports car accelerates and drives RIGHT off the right edge of screen
-        // Phase 3  (0.78..1.00): All elements of Elevator Action fade out into Super Sprint
+        // Phase 3  (0.78..1.00): All elements of Elevator Action fade out into Pre-race cutscene
         const walkT = clamp(progress / 0.28, 0, 1);
         const jumpT = clamp((progress - 0.28) / 0.14, 0, 1);
         const driveT = clamp((progress - 0.42) / 0.36, 0, 1);
@@ -3980,9 +3979,12 @@
         const wheelSpin = driveEased * 26;
         const sceneAlpha = Math.max(0, 1 - fadeT);
 
-        // Gently reveal Super Sprint behind the final fade
-        if (fadeT > 0.01) {
-          ss.drawSuperSprintScene(ctx, width, height, ssPreview, fadeT);
+        // Gently reveal Pre-race cutscene city street behind the final fade
+        if (fadeT > 0.01 && prc && typeof prc.drawPreRaceCutscene === 'function') {
+          ctx.save();
+          ctx.globalAlpha = fadeT;
+          prc.drawPreRaceCutscene(ctx, width, height, 0);
+          ctx.restore();
         }
 
         if (sceneAlpha > 0.01) {
@@ -4010,6 +4012,32 @@
             }
             ctx.restore();
           }
+        }
+      };
+
+      return { handoff, render };
+    }
+  };
+
+  // =========================================================================
+  // 19b. Pre-race cutscene -> Super Sprint (0.35s seamless grid handoff)
+  // Cars are already parked on the exact Super Sprint starting grid; gently bring in the pre-race stoplight!
+  // =========================================================================
+  transitions['pre-race-cutscene->super-sprint'] = {
+    duration: 0.35,
+
+    prepare() {
+      const ss = slides.superSprint;
+      const trackNoLight = ss.createInitialSuperSprintState();
+      trackNoLight.raceClock = 4.0;
+      const trackWithLight = ss.createInitialSuperSprintState();
+      trackWithLight.raceClock = 0.0;
+      const handoff = {};
+
+      const render = (ctx, width, height, progress, eased) => {
+        ss.drawSuperSprintScene(ctx, width, height, trackNoLight, 1);
+        if (eased > 0.01) {
+          ss.drawSuperSprintScene(ctx, width, height, trackWithLight, eased);
         }
       };
 
