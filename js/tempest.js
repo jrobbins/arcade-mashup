@@ -70,9 +70,25 @@
     };
   }
 
+  function makeFlipper(lane, z, speed, flipCooldown, startFlipTarget = null) {
+    const flipping = startFlipTarget !== null && startFlipTarget >= 0 && startFlipTarget < LANE_COUNT && startFlipTarget !== lane;
+    return {
+      type: 'flipper',
+      lane,
+      z,
+      speed,
+      flipCooldown,
+      flipping,
+      flipTargetLane: flipping ? startFlipTarget : lane,
+      flipProgress: flipping ? 0.25 : 0,
+      flipDuration: 0.48,
+      spin: Math.random() * Math.PI * 2
+    };
+  }
+
   function createInitialTempestState() {
     return {
-      playerLane: 10, // right-side lane matching Slide 11
+      playerLane: 10, // right-side lane matching Slide 40
       moveRepeatDir: 0,
       moveRepeatTimer: 0,
       fireCooldown: 0,
@@ -82,9 +98,9 @@
       shots: [], // { lane, z, speed }
       enemyShots: [], // { lane, z, speed }
       enemies: [
-        // Initial formation echoing Slide 11: 2 red flippers + 1 blue spiker in pit
-        { type: 'flipper', lane: 2, z: 0.88, speed: 0.22, rimFlipTimer: 0.9, spin: 0 },
-        { type: 'flipper', lane: 5, z: 0.92, speed: 0.22, rimFlipTimer: 1.1, spin: 1.2 },
+        // Initial formation echoing updated Slide 40: 1 flipper mid-tip-rotation, 1 deeper flipper, 1 blue pulsar in pit
+        makeFlipper(2, 0.86, 0.20, 0.9, 3),
+        makeFlipper(5, 0.42, 0.20, 1.15),
         { type: 'pulsar', lane: 7, z: 0.26, speed: 0.16, fireTimer: 1.8, spin: 0 }
       ],
       spawnTimer: 1.4,
@@ -168,7 +184,7 @@
 
         // Fire yellow shots down the active lane (Spacebar)
         if ((justPressed.Space || keys.Space) && state.fireCooldown <= 0 && state.shots.length < 8) {
-          state.shots.push({ lane: state.playerLane, z: 0.96, speed: 1.55 });
+          state.shots.push({ lane: state.playerLane, z: 0.98, speed: 1.55 });
           state.fireCooldown = 0.12;
           sound.beep(760, 0.04, 'square', 0.04);
         }
@@ -194,13 +210,16 @@
             state.shots.splice(i, 1);
             continue;
           }
-          // Check hit on enemy in same lane
+          // Check hit on enemy in same lane (rotating Flippers CAN be destroyed from either source or target lane)
           let hit = false;
           for (let ei = state.enemies.length - 1; ei >= 0; ei--) {
             const e = state.enemies[ei];
-            if (e.lane === s.lane && Math.abs(e.z - s.z) < 0.09) {
-              const pt = lanePoint(e.lane, e.z, 0.5);
-              spawnBurst(pt.x, pt.y, e.type === 'flipper' ? COLORS.brightRed : COLORS.tempestBlue, 6);
+            const inLane = e.lane === s.lane || (e.type === 'flipper' && e.flipping && e.flipTargetLane === s.lane);
+            if (inLane && Math.abs(e.z - s.z) < 0.11) {
+              const ep = e.type === 'flipper'
+                ? getFlipperEndpointsNorm(e)
+                : lanePoint(e.lane, e.z, 0.5);
+              spawnBurst(ep.cx !== undefined ? ep.cx : ep.x, ep.cy !== undefined ? ep.cy : ep.y, e.type === 'flipper' ? COLORS.brightRed : COLORS.tempestBlue, 6);
               state.enemies.splice(ei, 1);
               hit = true;
               sound.beep(520, 0.06, 'triangle', 0.045);
@@ -216,15 +235,19 @@
         state.spawnTimer -= dt;
         if (state.spawnTimer <= 0 && state.enemies.length < 7) {
           const isFlipper = Math.random() < 0.65;
-          state.enemies.push({
-            type: isFlipper ? 'flipper' : 'pulsar',
-            lane: Math.floor(Math.random() * LANE_COUNT),
-            z: 0.04,
-            speed: isFlipper ? 0.21 + Math.random() * 0.06 : 0.15 + Math.random() * 0.05,
-            rimFlipTimer: 0.85,
-            fireTimer: 1.4 + Math.random() * 1.4,
-            spin: 0
-          });
+          const lane = Math.floor(Math.random() * LANE_COUNT);
+          if (isFlipper) {
+            state.enemies.push(makeFlipper(lane, 0.04, 0.20 + Math.random() * 0.06, 1.0 + Math.random() * 0.9));
+          } else {
+            state.enemies.push({
+              type: 'pulsar',
+              lane,
+              z: 0.04,
+              speed: 0.15 + Math.random() * 0.05,
+              fireTimer: 1.4 + Math.random() * 1.4,
+              spin: 0
+            });
+          }
           state.spawnTimer = 1.25 + Math.random() * 0.85;
           if (state.enemies.length === 1) {
             state.zapperAvailable = true;
@@ -236,27 +259,76 @@
           const e = state.enemies[i];
           e.spin += dt * 6;
 
-          if (e.z < 1.0) {
-            e.z = Math.min(1.0, e.z + e.speed * dt);
-            if (e.type === 'pulsar') {
+          if (e.type === 'flipper') {
+            if (e.flipping) {
+              // Rotate smoothly around the shared tip into flipTargetLane
+              e.flipProgress += dt / (e.flipDuration || 0.48);
+              if (e.z < 1.0) {
+                e.z = Math.min(1.0, e.z + e.speed * 0.35 * dt);
+              }
+              if (e.flipProgress >= 1.0) {
+                e.lane = e.flipTargetLane;
+                e.flipping = false;
+                e.flipProgress = 0;
+                e.flipCooldown = e.z >= 1.0 ? 0.42 : (1.1 + Math.random() * 0.9);
+              }
+            } else {
+              if (e.z < 1.0) {
+                e.z = Math.min(1.0, e.z + e.speed * dt);
+                // Flippers occasionally flip to an adjacent lane while climbing the web
+                if (e.z > 0.22 && e.z < 0.95) {
+                  e.flipCooldown -= dt;
+                  if (e.flipCooldown <= 0) {
+                    const preferDir = e.lane < state.playerLane ? 1 : e.lane > state.playerLane ? -1 : (Math.random() < 0.5 ? -1 : 1);
+                    let stepDir = Math.random() < 0.7 ? preferDir : -preferDir;
+                    let target = e.lane + stepDir;
+                    if (target < 0 || target >= LANE_COUNT) {
+                      target = e.lane - stepDir;
+                    }
+                    if (target >= 0 && target < LANE_COUNT && target !== e.lane) {
+                      e.flipping = true;
+                      e.flipTargetLane = target;
+                      e.flipProgress = 0;
+                      e.flipDuration = 0.44;
+                      sound.beep(230, 0.03, 'square', 0.025);
+                    } else {
+                      e.flipCooldown = 0.8;
+                    }
+                  }
+                }
+              } else {
+                // On the outer rim: flip segment-by-segment around one tip toward the player
+                e.flipCooldown -= dt;
+                if (e.flipCooldown <= 0) {
+                  const stepDir = e.lane < state.playerLane ? 1 : e.lane > state.playerLane ? -1 : 0;
+                  const target = Math.max(0, Math.min(LANE_COUNT - 1, e.lane + stepDir));
+                  if (target !== e.lane) {
+                    e.flipping = true;
+                    e.flipTargetLane = target;
+                    e.flipProgress = 0;
+                    e.flipDuration = 0.50;
+                    sound.beep(250, 0.035, 'square', 0.03);
+                  } else {
+                    e.flipCooldown = 0.35;
+                  }
+                }
+              }
+            }
+          } else {
+            // Pulsar enemy
+            if (e.z < 1.0) {
+              e.z = Math.min(1.0, e.z + e.speed * dt);
               e.fireTimer -= dt;
               if (e.fireTimer <= 0 && e.z > 0.2 && e.z < 0.85) {
                 state.enemyShots.push({ lane: e.lane, z: e.z, speed: 0.65 });
                 e.fireTimer = 1.8 + Math.random() * 1.2;
               }
             }
-          } else {
-            // Reached the outer rim: Flippers flip lane-by-lane toward player!
-            e.rimFlipTimer -= dt;
-            if (e.rimFlipTimer <= 0) {
-              const stepDir = e.lane < state.playerLane ? 1 : e.lane > state.playerLane ? -1 : 0;
-              e.lane = Math.max(0, Math.min(LANE_COUNT - 1, e.lane + stepDir));
-              e.rimFlipTimer = 0.68;
-              sound.beep(240, 0.035, 'square', 0.03);
-            }
           }
 
-          if (e.z >= 0.96 && e.lane === state.playerLane && state.invulnTimer <= 0) {
+          // Flippers do NOT kill the player while they are rotating between segments
+          const isRotatingFlipper = e.type === 'flipper' && e.flipping;
+          if (!isRotatingFlipper && e.z >= 0.96 && e.lane === state.playerLane && state.invulnTimer <= 0) {
             triggerPlayerHit();
             break;
           }
@@ -331,12 +403,93 @@
         drawPolygon(ctx, pts, COLORS.playerLime, COLORS.strokeDark, 1);
       }
 
+      function computeInteriorFlipSweep(px, py, sx, sy, ex, ey, pitX, pitY) {
+        const a0 = Math.atan2(sy - py, sx - px);
+        const a1 = Math.atan2(ey - py, ex - px);
+        let da = Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0));
+
+        // Ensure the Flipper's body sweeps through the interior of the map (toward PIT_CENTER), never outside
+        const midAngle = a0 + da * 0.5;
+        const inX = pitX - px;
+        const inY = pitY - py;
+        if (Math.cos(midAngle) * inX + Math.sin(midAngle) * inY < 0) {
+          da = da >= 0 ? da - Math.PI * 2 : da + Math.PI * 2;
+        }
+        return { a0, da };
+      }
+
+      function getFlipperEndpointsNorm(e) {
+        const fromPt = lanePoint(e.lane, e.z, 0.5);
+        if (!e.flipping) {
+          return {
+            px: fromPt.ax,
+            py: fromPt.ay,
+            qx: fromPt.bx,
+            qy: fromPt.by,
+            cx: (fromPt.ax + fromPt.bx) / 2,
+            cy: (fromPt.ay + fromPt.by) / 2
+          };
+        }
+        const toPt = lanePoint(e.flipTargetLane, e.z, 0.5);
+        const pivotIsRight = e.flipTargetLane > e.lane;
+        const px = pivotIsRight ? fromPt.bx : fromPt.ax;
+        const py = pivotIsRight ? fromPt.by : fromPt.ay;
+        const sx = pivotIsRight ? fromPt.ax : fromPt.bx;
+        const sy = pivotIsRight ? fromPt.ay : fromPt.by;
+        const ex = pivotIsRight ? toPt.bx : toPt.ax;
+        const ey = pivotIsRight ? toPt.by : toPt.ay;
+
+        const { a0, da } = computeInteriorFlipSweep(px, py, sx, sy, ex, ey, PIT_CENTER.x, PIT_CENTER.y);
+        const l0 = Math.hypot(sx - px, sy - py);
+        const l1 = Math.hypot(ex - px, ey - py);
+
+        const t = Math.max(0, Math.min(1, e.flipProgress));
+        const s = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+        const ang = a0 + da * s;
+        const len = l0 + (l1 - l0) * s;
+        const qx = px + Math.cos(ang) * len;
+        const qy = py + Math.sin(ang) * len;
+        return { px, py, qx, qy, cx: (px + qx) / 2, cy: (py + qy) / 2 };
+      }
+
       function drawFlipper(ctx, e, width, height) {
-        const pt = lanePoint(e.lane, e.z, 0.5);
-        const ax = pt.ax * width;
-        const ay = pt.ay * height;
-        const bx = pt.bx * width;
-        const by = pt.by * height;
+        let ax, ay, bx, by;
+        if (!e.flipping) {
+          const pt = lanePoint(e.lane, e.z, 0.5);
+          ax = pt.ax * width;
+          ay = pt.ay * height;
+          bx = pt.bx * width;
+          by = pt.by * height;
+        } else {
+          // Rotate in pixel space around the exact pinned tip, always sweeping through the interior of the map
+          const fromPt = lanePoint(e.lane, e.z, 0.5);
+          const toPt = lanePoint(e.flipTargetLane, e.z, 0.5);
+          const pivotIsRight = e.flipTargetLane > e.lane;
+          const px = (pivotIsRight ? fromPt.bx : fromPt.ax) * width;
+          const py = (pivotIsRight ? fromPt.by : fromPt.ay) * height;
+          const sx = (pivotIsRight ? fromPt.ax : fromPt.bx) * width;
+          const sy = (pivotIsRight ? fromPt.ay : fromPt.by) * height;
+          const ex = (pivotIsRight ? toPt.bx : toPt.ax) * width;
+          const ey = (pivotIsRight ? toPt.by : toPt.ay) * height;
+
+          const { a0, da } = computeInteriorFlipSweep(
+            px, py, sx, sy, ex, ey,
+            PIT_CENTER.x * width, PIT_CENTER.y * height
+          );
+          const l0 = Math.hypot(sx - px, sy - py);
+          const l1 = Math.hypot(ex - px, ey - py);
+
+          const t = Math.max(0, Math.min(1, e.flipProgress));
+          const s = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+          const ang = a0 + da * s;
+          const len = l0 + (l1 - l0) * s;
+
+          ax = px;
+          ay = py;
+          bx = px + Math.cos(ang) * len;
+          by = py + Math.sin(ang) * len;
+        }
+
         const mx = (ax + bx) / 2;
         const my = (ay + by) / 2;
         const dx = bx - ax;
@@ -347,11 +500,11 @@
         const nx = -ty;
         const ny = tx;
 
-        const hw = segLen * 0.45;
-        const hh = segLen * (0.18 + 0.06 * Math.sin(e.spin));
+        const hw = segLen * 0.49;
+        const hh = segLen * (e.flipping ? 0.20 : 0.18 + 0.04 * Math.sin(e.spin));
         const p = (u, v) => [mx + tx * u + nx * v, my + ty * u + ny * v];
 
-        // Red bowtie / hourglass Flipper polygon matching Slide 11
+        // Red Flipper bowtie polygon whose outer tips anchor on the segment rails (pivoting around one tip when rotating)
         const pts = [
           p(-hw, -hh),
           p(0, -hh * 0.22),

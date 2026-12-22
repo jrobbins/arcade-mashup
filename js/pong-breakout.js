@@ -13,26 +13,29 @@
     drawPolygon
   } = window.ArcadeMashup;
 
-  const BRICK_W = 0.019;
-  const BRICK_H = 0.128;
-  const BRICK_SPEED = 0.072; // Slow vertical conveyor movement
+  // Center bricks arranged in 4 angled (-15 deg) conveyor columns matching Slide 48
+  const BRICK_W_H = 0.032; // Brick thickness in height-normalized units
+  const BRICK_H_H = 0.130; // Brick length in height-normalized units
+  const BRICK_SPEED = 0.072; // Slow vertical conveyor movement along slanted axis
+  const TILT_RAD = (15 * Math.PI) / 180; // -15 deg visual rotation (top leans left, bottom leans right)
+  const COS_TILT = Math.cos(-TILT_RAD);
+  const SIN_TILT = Math.sin(-TILT_RAD);
+  const TAN_TILT = Math.tan(TILT_RAD);
 
   function createCenterBricks() {
-    // 4 columns matching updated Slide 14: alternating UP / DOWN / UP / DOWN across all 4 blue shades
+    // 4 slanted columns matching Slide 48: alternating UP / DOWN / UP / DOWN across all 4 blue shades
     const cols = [
-      { x: 0.372, color: COLORS.blue4, dir: -1, yOffset: 0.015 },
-      { x: 0.440, color: COLORS.blue3, dir: 1, yOffset: 0.055 },
-      { x: 0.508, color: COLORS.blue2, dir: -1, yOffset: 0.015 },
-      { x: 0.576, color: COLORS.blue1, dir: 1, yOffset: 0.055 }
+      { baseX: 0.365, color: COLORS.blue4, dir: -1, tOffset: 0.07 },
+      { baseX: 0.438, color: COLORS.blue3, dir: 1,  tOffset: 0.09 },
+      { baseX: 0.502, color: COLORS.blue2, dir: -1, tOffset: 0.02 },
+      { baseX: 0.576, color: COLORS.blue1, dir: 1,  tOffset: 0.04 }
     ];
     const bricks = [];
     for (let c = 0; c < cols.length; c++) {
       for (let i = 0; i < 5; i++) {
         bricks.push({
-          x: cols[c].x,
-          y: (cols[c].yOffset + i * 0.20) % 1.0,
-          w: BRICK_W,
-          h: BRICK_H,
+          baseX: cols[c].baseX,
+          t: (cols[c].tOffset + i * 0.20) % 1.0,
           color: cols[c].color,
           dir: cols[c].dir,
           alive: true
@@ -65,6 +68,33 @@
     };
   }
 
+  // Return 1 or 2 brick center instances (in normalized coords) for clean wrapping across top/bottom edges
+  function getBrickInstances(b, aspect) {
+    const out = [];
+    const ts = [b.t];
+    if (b.t < 0.15) ts.push(b.t + 1.0);
+    if (b.t > 0.85) ts.push(b.t - 1.0);
+    for (let i = 0; i < ts.length; i++) {
+      const cy = ts[i];
+      const cx = b.baseX + ((cy - 0.5) * TAN_TILT) / aspect;
+      out.push({ cx, cy });
+    }
+    return out;
+  }
+
+  function getOrientedBrickCorners(cxPx, cyPx, halfWPx, halfHPx) {
+    const corners = [
+      [-halfWPx, -halfHPx],
+      [halfWPx, -halfHPx],
+      [halfWPx, halfHPx],
+      [-halfWPx, halfHPx]
+    ];
+    return corners.map(([lx, ly]) => [
+      cxPx + lx * COS_TILT - ly * SIN_TILT,
+      cyPx + lx * SIN_TILT + ly * COS_TILT
+    ]);
+  }
+
   window.ArcadeMashup.slides.pongBreakout = {
     id: 'pong-breakout',
     title: 'Pong & Breakout',
@@ -78,16 +108,19 @@
         window.pongBreakoutState = createInitialPongBreakoutState();
       }
       const state = window.pongBreakoutState;
+      // Migrate older vertical bricks if needed
+      if (state.bricks && state.bricks.length > 0 && state.bricks[0].baseX === undefined) {
+        state.bricks = createCenterBricks();
+      }
       const surface = createHiDPICanvas(mainEl);
 
-      function spawnShards(x, y, w, h, color) {
-        const cx = x + w / 2;
-        const cy = y + h / 2;
+      function spawnShards(cx, cy, color) {
         for (let i = 0; i < 4; i++) {
           const sx = i % 2 === 0 ? -1 : 1;
           const sy = i < 2 ? -1 : 1;
           state.shards.push({
-            x: cx, y: cy,
+            x: cx,
+            y: cy,
             vx: sx * (0.09 + Math.random() * 0.1),
             vy: sy * (0.09 + Math.random() * 0.1),
             size: 0.016,
@@ -99,8 +132,7 @@
       }
 
       function resetBall(serveDirection) {
-        // Serve from open side away from the center brick wall
-        state.ballX = serveDirection > 0 ? 0.25 : 0.75;
+        state.ballX = serveDirection > 0 ? 0.22 : 0.78;
         state.ballY = 0.25 + Math.random() * 0.5;
         state.ballSpeed = 0.56;
         const angle = Math.random() * 0.5 - 0.25;
@@ -110,17 +142,6 @@
         state.aiReactionOffset = (Math.random() - 0.5) * 0.07;
       }
 
-      // Return 1 or 2 vertical segments for a brick that may wrap across y=0/y=1
-      function getBrickSegments(b) {
-        if (b.y + b.h <= 1.0) {
-          return [{ x: b.x, y: b.y, w: b.w, h: b.h }];
-        }
-        return [
-          { x: b.x, y: b.y, w: b.w, h: 1.0 - b.y },
-          { x: b.x, y: 0, w: b.w, h: b.y + b.h - 1.0 }
-        ];
-      }
-
       function update(dt) {
         const { width, height } = surface.getSize();
         const aspect = width / height;
@@ -128,11 +149,11 @@
         state.playerPulse = Math.max(0, state.playerPulse - dt * 5);
         state.aiPulse = Math.max(0, state.aiPulse - dt * 5);
 
-        // Move center bricks vertically in opposite-direction wrapping loops
+        // Move center bricks smoothly in opposite-direction wrapping loops along their angled columns
         for (let i = 0; i < state.bricks.length; i++) {
           const b = state.bricks[i];
-          b.y = (b.y + b.dir * BRICK_SPEED * dt) % 1.0;
-          if (b.y < 0) b.y += 1.0;
+          b.t = (b.t + b.dir * BRICK_SPEED * dt) % 1.0;
+          if (b.t < 0) b.t += 1.0;
         }
 
         // Update shards
@@ -140,7 +161,10 @@
           const s = state.shards[i];
           s.life -= dt;
           if (s.life <= 0) state.shards.splice(i, 1);
-          else { s.x += s.vx * dt; s.y += s.vy * dt; }
+          else {
+            s.x += s.vx * dt;
+            s.y += s.vy * dt;
+          }
         }
 
         // User controls yellow left paddle
@@ -168,6 +192,8 @@
 
         const rY = state.ballR;
         const rX = state.ballR / aspect;
+        const halfW = BRICK_W_H * 0.5;
+        const halfH = BRICK_H_H * 0.5;
         const substeps = 2;
         const subDt = dt / substeps;
 
@@ -223,31 +249,71 @@
             sound.beep(440, 0.05, 'square', 0.045);
           }
 
-          // Center moving Breakout bricks collision
+          // Center angled moving Breakout bricks (exact circle-vs-OBB collision)
           let brickHit = false;
           for (let i = 0; i < state.bricks.length && !brickHit; i++) {
             const b = state.bricks[i];
             if (!b.alive) continue;
-            const segs = getBrickSegments(b);
-            for (let si = 0; si < segs.length; si++) {
-              const rect = segs[si];
-              const closestX = Math.max(rect.x, Math.min(state.ballX, rect.x + rect.w));
-              const closestY = Math.max(rect.y, Math.min(state.ballY, rect.y + rect.h));
-              const dx = (state.ballX - closestX) * aspect;
-              const dy = state.ballY - closestY;
+            const insts = getBrickInstances(b, aspect);
+            for (let si = 0; si < insts.length; si++) {
+              const inst = insts[si];
+              // Vector from brick center to ball in height-normalized units
+              const relX = (state.ballX - inst.cx) * aspect;
+              const relY = state.ballY - inst.cy;
+
+              // Rotate into brick-local frame (inverse of -TILT_RAD is +TILT_RAD)
+              const localX = relX * COS_TILT + relY * SIN_TILT;
+              const localY = -relX * SIN_TILT + relY * COS_TILT;
+
+              const clampedX = Math.max(-halfW, Math.min(halfW, localX));
+              const clampedY = Math.max(-halfH, Math.min(halfH, localY));
+              const dx = localX - clampedX;
+              const dy = localY - clampedY;
+
               if (dx * dx + dy * dy <= rY * rY) {
                 b.alive = false;
-                spawnShards(rect.x, rect.y, rect.w, rect.h, b.color);
+                spawnShards(inst.cx, inst.cy, b.color);
 
-                const overlapL = state.ballX + rX - rect.x;
-                const overlapR = rect.x + rect.w - (state.ballX - rX);
-                const overlapT = state.ballY + rY - rect.y;
-                const overlapB = rect.y + rect.h - (state.ballY - rY);
-                if (Math.min(overlapL, overlapR) * aspect < Math.min(overlapT, overlapB)) {
-                  state.ballVx = -state.ballVx;
+                // Compute surface normal in local frame, then rotate back to height-normalized world frame
+                let nLocalX;
+                let nLocalY;
+                const dLen = Math.hypot(dx, dy);
+                if (dLen > 0.0001) {
+                  nLocalX = dx / dLen;
+                  nLocalY = dy / dLen;
                 } else {
-                  state.ballVy = -state.ballVy;
+                  const penX = halfW - Math.abs(localX);
+                  const penY = halfH - Math.abs(localY);
+                  if (penX < penY) {
+                    nLocalX = localX >= 0 ? 1 : -1;
+                    nLocalY = 0;
+                  } else {
+                    nLocalX = 0;
+                    nLocalY = localY >= 0 ? 1 : -1;
+                  }
                 }
+
+                const nx = nLocalX * COS_TILT - nLocalY * SIN_TILT;
+                const ny = nLocalX * SIN_TILT + nLocalY * COS_TILT;
+
+                // Reflect velocity in height-normalized space
+                const vxH = state.ballVx * aspect;
+                const vyH = state.ballVy;
+                const dot = vxH * nx + vyH * ny;
+                if (dot < 0) {
+                  const rvxH = vxH - 2 * dot * nx;
+                  const rvyH = vyH - 2 * dot * ny;
+                  state.ballVx = rvxH / aspect;
+                  state.ballVy = rvyH;
+                } else {
+                  state.ballVx = -state.ballVx;
+                }
+
+                // Prevent near-vertical stall
+                if (Math.abs(state.ballVx) < 0.16) {
+                  state.ballVx = Math.sign(state.ballVx || 1) * 0.22;
+                }
+
                 sound.beep(640, 0.055, 'triangle', 0.05);
                 brickHit = true;
                 break;
@@ -276,28 +342,22 @@
       function render() {
         const { ctx } = surface;
         const { width, height } = surface.getSize();
+        const aspect = width / height;
 
         ctx.fillStyle = COLORS.bgMain;
         ctx.fillRect(0, 0, width, height);
 
-        // 3 moving columns of blue bricks (wrapping cleanly top <-> bottom)
+        // 4 angled (-15 deg) moving columns of blue bricks wrapping cleanly top <-> bottom
+        const halfWPx = BRICK_W_H * height * 0.5;
+        const halfHPx = BRICK_H_H * height * 0.5;
         for (let i = 0; i < state.bricks.length; i++) {
           const b = state.bricks[i];
           if (!b.alive) continue;
-          const segs = getBrickSegments(b);
-          for (let si = 0; si < segs.length; si++) {
-            const r = segs[si];
-            const x = r.x * width;
-            const y = r.y * height;
-            const w = r.w * width;
-            const h = r.h * height;
-            drawPolygon(
-              ctx,
-              [[x, y], [x + w, y], [x + w, y + h], [x, y + h]],
-              b.color,
-              COLORS.strokeDark,
-              1
-            );
+          const insts = getBrickInstances(b, aspect);
+          for (let si = 0; si < insts.length; si++) {
+            const inst = insts[si];
+            const corners = getOrientedBrickCorners(inst.cx * width, inst.cy * height, halfWPx, halfHPx);
+            drawPolygon(ctx, corners, b.color, COLORS.strokeDark, 1);
           }
         }
 

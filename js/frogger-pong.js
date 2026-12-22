@@ -10,6 +10,16 @@
     drawPolygon
   } = window.ArcadeMashup;
 
+  function createInitialBalls() {
+    // 4 independent white Pong balls matching Slide 57's opening layout
+    return [
+      { x: 0.72, y: 0.43, speed: 0.58, vx: -0.54, vy: 0.20 },
+      { x: 0.49, y: 0.46, speed: 0.54, vx: 0.48,  vy: -0.26 },
+      { x: 0.24, y: 0.49, speed: 0.62, vx: 0.56,  vy: 0.24 },
+      { x: 0.31, y: 0.65, speed: 0.56, vx: -0.50, vy: -0.22 }
+    ];
+  }
+
   function createInitialState() {
     return {
       occupied: [false, false, false, false, false],
@@ -23,19 +33,15 @@
         hopT: 1,
         angle: 0
       },
-      // Two blue AI Pong paddles rallying the white ball across the middle arena
+      // Two blue AI Pong paddles rallying 4 independent white balls across the middle arena
       paddleW: 0.0185,
       paddleH: 0.19,
       leftX: 0.033,
       leftY: 0.28,
       rightX: 0.948,
       rightY: 0.40,
-      ballX: 0.71,
-      ballY: 0.445,
       ballR: 0.015,
-      ballSpeed: 0.62,
-      ballVx: -0.58,
-      ballVy: 0.22,
+      balls: createInitialBalls(),
       bursts: [],
       winFlashTimer: 0
     };
@@ -54,6 +60,10 @@
         window.froggerPongState = createInitialState();
       }
       const state = window.froggerPongState;
+      // Migrate older ball counts if present
+      if (!Array.isArray(state.balls) || state.balls.length !== 4) {
+        state.balls = createInitialBalls();
+      }
       const surface = createHiDPICanvas(mainEl);
       const { LILY_BAYS, LILY_W, TOP_BAR, BOT_BAR, drawFrog, drawTopLilyBar, drawBottomBank, readFrogHopInput } =
         window.ArcadeMashup.froggerShared;
@@ -86,13 +96,61 @@
         f.angle = 0;
       }
 
-      function resetBall(dir) {
-        state.ballX = 0.5;
-        state.ballY = 0.3 + Math.random() * 0.4;
-        state.ballSpeed = 0.62;
-        const angle = (Math.random() - 0.5) * 0.6;
-        state.ballVx = Math.cos(angle) * state.ballSpeed * dir;
-        state.ballVy = Math.sin(angle) * state.ballSpeed * 1.4;
+      function respawnBallAwayFromFrog(ball, aspect, arenaTop, arenaBot) {
+        const f = state.frog;
+        let bestX = 0.5;
+        let bestY = 0.45;
+        let bestDist = -1;
+        // Sample random locations inside the arena and pick one well away from the frog
+        for (let t = 0; t < 24; t++) {
+          const cx = 0.15 + Math.random() * 0.70;
+          const cy = arenaTop + 0.05 + Math.random() * Math.max(0.1, arenaBot - arenaTop - 0.10);
+          const dist = Math.hypot((cx - f.x) * aspect, cy - f.y);
+          if (dist >= 0.34) {
+            bestX = cx;
+            bestY = cy;
+            bestDist = dist;
+            break;
+          }
+          if (dist > bestDist) {
+            bestDist = dist;
+            bestX = cx;
+            bestY = cy;
+          }
+        }
+        ball.x = bestX;
+        ball.y = bestY;
+        ball.speed = 0.54 + Math.random() * 0.10;
+        const dir = Math.random() < 0.5 ? -1 : 1;
+        const angle = (Math.random() - 0.5) * 0.72;
+        ball.vx = Math.cos(angle) * ball.speed * dir;
+        ball.vy = Math.sin(angle) * ball.speed * 1.45;
+        spawnBurst(ball.x, ball.y, COLORS.white, 5);
+        sound.beep(560, 0.05, 'triangle', 0.03);
+      }
+
+      function pickPaddleTargetY(paddleX, incomingDir) {
+        let bestY = 0.49;
+        let bestTime = Infinity;
+        for (let i = 0; i < state.balls.length; i++) {
+          const b = state.balls[i];
+          if (incomingDir < 0 && b.vx < -0.01) {
+            const dist = Math.max(0, b.x - paddleX);
+            const t = dist / Math.abs(b.vx);
+            if (t < bestTime) {
+              bestTime = t;
+              bestY = b.y;
+            }
+          } else if (incomingDir > 0 && b.vx > 0.01) {
+            const dist = Math.max(0, paddleX - b.x);
+            const t = dist / Math.abs(b.vx);
+            if (t < bestTime) {
+              bestTime = t;
+              bestY = b.y;
+            }
+          }
+        }
+        return bestY;
       }
 
       function update(dt) {
@@ -110,69 +168,74 @@
         const arenaTop = TOP_BAR.y + TOP_BAR.h + 0.01;
         const arenaBot = BOT_BAR.y - 0.01;
 
-        // Both computer-controlled blue paddles track the white ball cleanly
+        // Both computer-controlled blue paddles track the most urgent incoming ball
         const trackPaddle = (py, targetY) => {
           const diff = targetY - (py + state.paddleH / 2);
           if (Math.abs(diff) > 0.008) {
-            py += Math.sign(diff) * Math.min(Math.abs(diff) * 7, 0.68) * dt;
+            py += Math.sign(diff) * Math.min(Math.abs(diff) * 7.5, 0.72) * dt;
           }
           return Math.max(arenaTop, Math.min(arenaBot - state.paddleH, py));
         };
-        state.leftY = trackPaddle(state.leftY, state.ballVx < 0 ? state.ballY : 0.49);
-        state.rightY = trackPaddle(state.rightY, state.ballVx > 0 ? state.ballY : 0.49);
+        state.leftY = trackPaddle(state.leftY, pickPaddleTargetY(state.leftX + state.paddleW, -1));
+        state.rightY = trackPaddle(state.rightY, pickPaddleTargetY(state.rightX, 1));
 
-        // Advance white Pong ball
+        // Advance all 4 independent white Pong balls
         const rY = state.ballR;
         const rX = state.ballR / aspect;
-        state.ballX += state.ballVx * dt;
-        state.ballY += state.ballVy * dt;
+        for (let i = 0; i < state.balls.length; i++) {
+          const b = state.balls[i];
+          b.x += b.vx * dt;
+          b.y += b.vy * dt;
 
-        if (state.ballY - rY < arenaTop) {
-          state.ballY = arenaTop + rY;
-          state.ballVy = Math.abs(state.ballVy);
-          sound.beep(320, 0.04, 'square', 0.03);
-        } else if (state.ballY + rY > arenaBot) {
-          state.ballY = arenaBot - rY;
-          state.ballVy = -Math.abs(state.ballVy);
-          sound.beep(320, 0.04, 'square', 0.03);
+          if (b.y - rY < arenaTop) {
+            b.y = arenaTop + rY;
+            b.vy = Math.abs(b.vy);
+            sound.beep(320, 0.035, 'square', 0.025);
+          } else if (b.y + rY > arenaBot) {
+            b.y = arenaBot - rY;
+            b.vy = -Math.abs(b.vy);
+            sound.beep(320, 0.035, 'square', 0.025);
+          }
+
+          // Left AI paddle bounce
+          if (
+            b.vx < 0 &&
+            b.x - rX <= state.leftX + state.paddleW &&
+            b.x + rX >= state.leftX &&
+            b.y + rY >= state.leftY &&
+            b.y - rY <= state.leftY + state.paddleH
+          ) {
+            b.x = state.leftX + state.paddleW + rX;
+            const hitNorm = Math.max(-1, Math.min(1, (b.y - (state.leftY + state.paddleH / 2)) / (state.paddleH / 2)));
+            b.speed = Math.min(0.88, b.speed + 0.015);
+            const a = hitNorm * Math.PI * 0.34 + (Math.random() - 0.5) * 0.16;
+            b.vx = Math.cos(a) * b.speed;
+            b.vy = Math.sin(a) * b.speed * aspect * 0.72;
+            sound.beep(480, 0.04, 'square', 0.03);
+          }
+
+          // Right AI paddle bounce
+          if (
+            b.vx > 0 &&
+            b.x + rX >= state.rightX &&
+            b.x - rX <= state.rightX + state.paddleW &&
+            b.y + rY >= state.rightY &&
+            b.y - rY <= state.rightY + state.paddleH
+          ) {
+            b.x = state.rightX - rX;
+            const hitNorm = Math.max(-1, Math.min(1, (b.y - (state.rightY + state.paddleH / 2)) / (state.paddleH / 2)));
+            b.speed = Math.min(0.88, b.speed + 0.015);
+            const a = hitNorm * Math.PI * 0.34 + (Math.random() - 0.5) * 0.16;
+            b.vx = -Math.cos(a) * b.speed;
+            b.vy = Math.sin(a) * b.speed * aspect * 0.72;
+            sound.beep(440, 0.04, 'square', 0.03);
+          }
+
+          // Missed ball -> immediately appears in a random location away from the frog
+          if (b.x < -0.025 || b.x > 1.025) {
+            respawnBallAwayFromFrog(b, aspect, arenaTop, arenaBot);
+          }
         }
-
-        // Left AI paddle bounce
-        if (
-          state.ballVx < 0 &&
-          state.ballX - rX <= state.leftX + state.paddleW &&
-          state.ballX + rX >= state.leftX &&
-          state.ballY + rY >= state.leftY &&
-          state.ballY - rY <= state.leftY + state.paddleH
-        ) {
-          state.ballX = state.leftX + state.paddleW + rX;
-          const hitNorm = Math.max(-1, Math.min(1, (state.ballY - (state.leftY + state.paddleH / 2)) / (state.paddleH / 2)));
-          state.ballSpeed = Math.min(0.95, state.ballSpeed + 0.02);
-          const a = hitNorm * Math.PI * 0.34 + (Math.random() - 0.5) * 0.14;
-          state.ballVx = Math.cos(a) * state.ballSpeed;
-          state.ballVy = Math.sin(a) * state.ballSpeed * aspect * 0.72;
-          sound.beep(480, 0.045, 'square', 0.035);
-        }
-
-        // Right AI paddle bounce
-        if (
-          state.ballVx > 0 &&
-          state.ballX + rX >= state.rightX &&
-          state.ballX - rX <= state.rightX + state.paddleW &&
-          state.ballY + rY >= state.rightY &&
-          state.ballY - rY <= state.rightY + state.paddleH
-        ) {
-          state.ballX = state.rightX - rX;
-          const hitNorm = Math.max(-1, Math.min(1, (state.ballY - (state.rightY + state.paddleH / 2)) / (state.paddleH / 2)));
-          state.ballSpeed = Math.min(0.95, state.ballSpeed + 0.02);
-          const a = hitNorm * Math.PI * 0.34 + (Math.random() - 0.5) * 0.14;
-          state.ballVx = -Math.cos(a) * state.ballSpeed;
-          state.ballVy = Math.sin(a) * state.ballSpeed * aspect * 0.72;
-          sound.beep(440, 0.045, 'square', 0.035);
-        }
-
-        if (state.ballX < -0.02) resetBall(1);
-        else if (state.ballX > 1.02) resetBall(-1);
 
         // User-controlled yellow frog hopping (no weapons!)
         const f = state.frog;
@@ -221,12 +284,16 @@
           }
         }
 
-        // Check frog hit by white Pong ball
+        // Check frog hit by ANY of the 4 white Pong balls
         if (f.y < BOT_BAR.y - 0.01 && f.y > TOP_BAR.y + TOP_BAR.h) {
-          const dx = (f.x - state.ballX) * aspect;
-          const dy = f.y - state.ballY;
-          if (dx * dx + dy * dy <= (0.034 + rY) * (0.034 + rY)) {
-            resetFrog(true);
+          for (let i = 0; i < state.balls.length; i++) {
+            const b = state.balls[i];
+            const dx = (f.x - b.x) * aspect;
+            const dy = f.y - b.y;
+            if (dx * dx + dy * dy <= (0.034 + rY) * (0.034 + rY)) {
+              resetFrog(true);
+              break;
+            }
           }
         }
 
@@ -248,7 +315,7 @@
         drawTopLilyBar(ctx, width, height, state.occupied, COLORS.playerLime);
         drawBottomBank(ctx, width, height);
 
-        // Two blue AI paddles (left #6D9EEB, right #4285F4 matching Slide 25)
+        // Two blue AI paddles (left #6D9EEB, right #4285F4 matching Slide 58)
         const pw = state.paddleW * width;
         const ph = state.paddleH * height;
         const lx = state.leftX * width;
@@ -259,14 +326,17 @@
         const ry = state.rightY * height;
         drawPolygon(ctx, [[rx, ry], [rx + pw, ry], [rx + pw, ry + ph], [rx, ry + ph]], COLORS.blue1, COLORS.strokeDark, 1);
 
-        // White Pong ball
-        ctx.beginPath();
-        ctx.arc(state.ballX * width, state.ballY * height, state.ballR * height, 0, Math.PI * 2);
-        ctx.fillStyle = COLORS.white;
-        ctx.fill();
-        ctx.strokeStyle = COLORS.strokeDark;
-        ctx.lineWidth = 1;
-        ctx.stroke();
+        // 4 independent white Pong balls
+        for (let i = 0; i < state.balls.length; i++) {
+          const b = state.balls[i];
+          ctx.beginPath();
+          ctx.arc(b.x * width, b.y * height, state.ballR * height, 0, Math.PI * 2);
+          ctx.fillStyle = COLORS.white;
+          ctx.fill();
+          ctx.strokeStyle = COLORS.strokeDark;
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
 
         // Bursts
         for (let i = 0; i < state.bursts.length; i++) {
